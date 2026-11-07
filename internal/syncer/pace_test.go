@@ -26,32 +26,33 @@ func (c *testClock) add(d time.Duration) {
 // is not re-read on every sync: at most about once per paceFactor × its read time.
 func TestPacerSpacesOutSlowChangingSources(t *testing.T) {
 	h := newHarness(t)
+	// Two adapters: their sources are read one after the other, so the shared
+	// test clock measures each read on its own.
 	f := newFake(t, "fake")
+	fs := newFake(t, "fast")
 	clock := &testClock{t: time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)}
 	p := NewPacer()
 	p.now = clock.now
 	h.opts.Pacer = p
 
 	big := f.write(t, "big", "line 1")
-	small := f.write(t, "small", "line 1")
+	small := fs.write(t, "small", "line 1")
 	f.setHook(func(ctx context.Context, env adapters.Env, src adapters.Source) error {
-		if src.Path == big {
-			clock.add(time.Second) // reading the big source takes 1 s
-		}
+		clock.add(time.Second) // reading the big source takes 1 s
 		return nil
 	})
 
-	if rep := h.run(t, f); rep.Read != 2 || rep.Deferred != 0 {
+	if rep := h.run(t, f, fs); rep.Read != 2 || rep.Deferred != 0 {
 		t.Fatalf("first run: %+v", rep)
 	}
 
 	// Both change again a few seconds later: the slow one waits.
 	clock.add(5 * time.Second)
 	f.write(t, "big", "line 1", "line 2")
-	f.write(t, "small", "line 1", "line 2")
-	rep := h.run(t, f)
-	if rep.Read != 1 || rep.Deferred != 1 || f.readCount(big) != 1 || f.readCount(small) != 2 {
-		t.Fatalf("second run: %+v (big read %d, small read %d)", rep, f.readCount(big), f.readCount(small))
+	fs.write(t, "small", "line 1", "line 2")
+	rep := h.run(t, f, fs)
+	if rep.Read != 1 || rep.Deferred != 1 || f.readCount(big) != 1 || fs.readCount(small) != 2 {
+		t.Fatalf("second run: %+v (big read %d, small read %d)", rep, f.readCount(big), fs.readCount(small))
 	}
 	if r := h.rows(t)["big"]; r.Missing {
 		t.Fatalf("a deferred source must not be marked missing: %+v", r)
@@ -59,7 +60,7 @@ func TestPacerSpacesOutSlowChangingSources(t *testing.T) {
 
 	// Once 50 × 1 s have passed, it is read again and nothing is lost.
 	clock.add(paceFactor * time.Second)
-	rep = h.run(t, f)
+	rep = h.run(t, f, fs)
 	if rep.Read != 1 || rep.Deferred != 0 || f.readCount(big) != 2 {
 		t.Fatalf("third run: %+v (big read %d)", rep, f.readCount(big))
 	}
