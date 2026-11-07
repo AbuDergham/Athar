@@ -466,3 +466,22 @@ func TestReadMissingFile(t *testing.T) {
 }
 
 func TestRealData(t *testing.T) { adapterstest.RealData(t, New()) }
+
+// A headless (`claude -p`) transcript is skipped after its first record: the
+// rest of the file is never parsed (its broken lines would count as skipped).
+func TestHeadlessTranscriptStopsEarly(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "11111111-2222-4333-8444-555555555555.jsonl")
+	first := `{"type":"user","message":{"role":"user","content":"run the nightly job"},"cwd":"C:\bot","entrypoint":"sdk-cli","sessionId":"11111111-2222-4333-8444-555555555555","timestamp":"2026-11-01T10:00:00.000Z","uuid":"u1"}`
+	data := first + "\n" + strings.Repeat("{not json\n", 1000)
+	if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := readTranscript(context.Background(), adapters.Source{Adapter: "claude", Path: p, Files: []string{p}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Sessions) != 0 || res.Skipped != 0 {
+		t.Fatalf("sessions %d, skipped %d: want nothing read past the first record", len(res.Sessions), res.Skipped)
+	}
+}

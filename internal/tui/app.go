@@ -25,7 +25,11 @@ const (
 	prefetchRows = 50  // fetch the next page when the cursor is this close to the end
 	debounce     = 120 * time.Millisecond
 	syncEvery    = 60 * time.Second // background sync while Athar is open (§4.3)
-	refreshEvery = 2 * time.Second  // refresh results at most this often during a sync
+	// idleAfter: with no key press or paste for this long, background syncs
+	// pause (a window left open for weeks keeps the disk quiet); the next key
+	// press syncs at once.
+	idleAfter    = time.Hour
+	refreshEvery = 2 * time.Second // refresh results at most this often during a sync
 	staleAfter   = 20 * 24 * time.Hour
 	updateEvery  = 24 * time.Hour
 	statusFor    = 10 * time.Second // transient status messages
@@ -97,6 +101,8 @@ type ui struct {
 
 	// sync
 	syncing     bool
+	lastInput   time.Time // last key press or paste (idle pause)
+	syncPaused  bool      // a periodic sync was skipped because of idleAfter
 	progress    syncer.Progress
 	lastRefresh time.Time
 	lockedNote  bool
@@ -293,24 +299,28 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() == "ctrl+c" {
 			return u, tea.Quit
 		}
+		resume := u.touch()
+		var cmd tea.Cmd
 		switch {
 		case u.screen == screenSources:
-			return u, u.keySources(msg)
+			cmd = u.keySources(msg)
 		case u.screen == screenNotes:
-			return u, u.keyNotes(msg)
+			cmd = u.keyNotes(msg)
 		case u.menu != nil:
-			return u, u.keyMenu(msg)
+			cmd = u.keyMenu(msg)
 		default:
-			return u, u.keyMain(msg)
+			cmd = u.keyMain(msg)
 		}
+		return u, tea.Batch(cmd, resume)
 
 	case tea.PasteMsg:
+		resume := u.touch()
 		if u.screen == screenMain && u.menu == nil {
 			before := u.input.Value()
 			u.input.paste(msg.Content)
-			return u, u.inputChanged(before)
+			return u, tea.Batch(u.inputChanged(before), resume)
 		}
-		return u, nil
+		return u, resume
 
 	case debounceMsg:
 		if msg.gen == u.gen {
@@ -337,6 +347,10 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return u, u.onSyncDone(msg)
 
 	case syncTickMsg:
+		if !u.lastInput.IsZero() && u.svc.now().Sub(u.lastInput) >= idleAfter {
+			u.syncPaused = true // nobody is using the window: keep the disk quiet
+			return u, tickSync()
+		}
 		cmds := []tea.Cmd{tickSync(), u.startSync()}
 		if u.lockedNote {
 			cmds = append(cmds, u.refresh())
@@ -754,6 +768,17 @@ func (u *ui) freshMessages(id int64) []model.Message {
 
 // startSync runs one sync in the background unless one is running. Progress
 // and the result come back as messages through a channel.
+// touch records user input and, when periodic syncs were paused because the
+// window sat idle, returns the command that syncs again right away.
+func (u *ui) touch() tea.Cmd {
+	u.lastInput = u.svc.now()
+	if !u.syncPaused {
+		return nil
+	}
+	u.syncPaused = false
+	return u.startSync()
+}
+
 func (u *ui) startSync() tea.Cmd {
 	if u.syncing || u.svc.sync == nil {
 		return nil

@@ -45,7 +45,7 @@ Actions (`Enter`), which also work with the Arabic keyboard layout:
 
 ### Keep the archive fresh
 
-Athar syncs while it is open. To also archive sessions when you don't open it for a while (agents delete old sessions after 30 days), schedule a daily headless sync:
+Athar syncs while it is open, quietly (low disk priority; it pauses after an hour without use). To also archive sessions when you don't open it for a while (agents delete old sessions after 30 days), schedule a daily headless sync:
 
 ```bat
 schtasks /Create /SC DAILY /ST 12:00 /TN "Athar sync" /TR "\"D:\Tools\Athar\athar.exe\" --sync"

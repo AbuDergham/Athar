@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,6 +73,11 @@ type transcript struct {
 	skipped     int
 }
 
+// errHeadless stops reading a transcript as soon as it is known to be a
+// headless run, which is skipped anyway: a bot calling `claude -p` all day
+// must not cost a full read of its ever-growing transcript on every sync.
+var errHeadless = errors.New("headless session")
+
 // readTranscript parses <root>\projects\<dir>\<uuid>.jsonl into one session.
 // Headless (sdk-*) sessions and sessions without any message yield nothing.
 func readTranscript(ctx context.Context, src adapters.Source) (adapters.ReadResult, error) {
@@ -85,8 +91,14 @@ func readTranscript(ctx context.Context, src adapters.Source) (adapters.ReadResu
 			}
 		}
 		t.line(line)
+		if strings.HasPrefix(t.entrypoint, "sdk-") {
+			return errHeadless
+		}
 		return nil
 	})
+	if errors.Is(err, errHeadless) {
+		return adapters.ReadResult{}, nil
+	}
 	if err != nil {
 		return adapters.ReadResult{}, err
 	}

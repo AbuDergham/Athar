@@ -147,6 +147,7 @@ type services struct {
 }
 
 func realServices(app App) services {
+	pacer := syncer.NewPacer() // one per process: spaces out re-reads of slow, busy sources
 	return services{
 		now:        time.Now,
 		build:      launch.Build,
@@ -160,7 +161,7 @@ func realServices(app App) services {
 		readDir:    render.DefaultDir(),
 		sync: func(ctx context.Context, progress func(syncer.Progress)) (syncer.Report, error) {
 			return syncer.Run(ctx, app.DB, app.Adapters, app.Env,
-				syncer.Options{Machine: app.Machine, LockDir: app.DataDir}, progress)
+				syncer.Options{Machine: app.Machine, LockDir: app.DataDir, Pacer: pacer}, progress)
 		},
 		checkUpdate: update.Check,
 		install:     update.Install,

@@ -979,3 +979,25 @@ func TestShiftEnterKeyName(t *testing.T) {
 		t.Fatalf("Shift+Enter is reported as %q", k.String())
 	}
 }
+
+// A window left open with nobody using it stops syncing in the background,
+// so the disk stays quiet; the next key press syncs at once.
+func TestIdleWindowPausesBackgroundSync(t *testing.T) {
+	rows, msgs := fixture()
+	h := newHarness(t, rows, msgs)
+	h.key("down") // the user touched the window
+	before := h.c.syncs
+	h.now = h.now.Add(idleAfter + time.Minute)
+	h.send(syncTickMsg{})
+	if h.c.syncs != before || !h.u.syncPaused {
+		t.Fatalf("idle tick started a sync (syncs %d → %d, paused %v)", before, h.c.syncs, h.u.syncPaused)
+	}
+	h.key("up")
+	if h.c.syncs != before+1 || h.u.syncPaused {
+		t.Fatalf("key press did not resume syncing (syncs %d → %d, paused %v)", before, h.c.syncs, h.u.syncPaused)
+	}
+	h.send(syncTickMsg{}) // active again: periodic syncs run
+	if h.c.syncs != before+2 {
+		t.Fatalf("active tick did not sync (syncs %d → %d)", before, h.c.syncs)
+	}
+}

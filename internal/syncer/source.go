@@ -22,6 +22,7 @@ const (
 	outFailed                   // error or panic: recorded
 	outVanished                 // deleted by its agent after it was listed: not seen
 	outCanceled                 // the sync was canceled: nothing applied
+	outDeferred                 // changed, but slow and read recently (Pacer): seen, read later
 )
 
 type result struct {
@@ -53,6 +54,12 @@ func (r *runner) source(g *group, src adapters.Source) (res result) {
 			return result{out: outUnchanged}
 		}
 	}
+
+	if !r.pacer.due(src.Path) {
+		return result{out: outDeferred}
+	}
+	began := r.pacer.start()
+	defer r.pacer.done(src.Path, began) // failures count too: a slow failing source is retried less often
 
 	env, cleanup := r.sourceEnv()
 	defer cleanup()
@@ -123,6 +130,8 @@ func (r *runner) record(g *group, src adapters.Source, res result) {
 		r.rep.Unchanged++
 	case outRetry:
 		r.rep.RetryLater++
+	case outDeferred:
+		r.rep.Deferred++
 	case outFailed:
 		r.rep.Failed++
 		r.rep.Errors = append(r.rep.Errors, SourceError{Adapter: g.id, Path: src.Path, Err: res.err})
