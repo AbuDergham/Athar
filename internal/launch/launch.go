@@ -17,6 +17,7 @@ type Action int
 const (
 	ActionResume Action = iota // continue the session (R)
 	ActionFork                 // resume as a new session id (F); needs Caps.Fork
+	ActionNew                  // start a new session with Target.Prompt (N); needs Caps.NewSession
 )
 
 // Target is the session to act on.
@@ -26,6 +27,7 @@ type Target struct {
 	Title    string
 	Cwd      string
 	Root     string // agent data root ("" = default)
+	Prompt   string // initial prompt for ActionNew (must be cmd-safe)
 }
 
 // Command is a fully prepared launch.

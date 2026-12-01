@@ -11,6 +11,8 @@ type menuInput struct {
 	interactive bool   // the running session is interactive (not a background one)
 	folder      bool   // the project folder exists
 	command     bool   // a copyable command exists
+	canRestore  bool   // a deleted Claude session the archive can rebuild (B)
+	canNew      bool   // the agent can start a session that reads the old conversation (N)
 }
 
 // menuEntry is one line of the action menu.
@@ -58,6 +60,14 @@ func menuEntries(in menuInput) ([]menuEntry, string) {
 			label = "Fork without permission prompts"
 		}
 		es = append(es, menuEntry{itemSkip, "!", label})
+	}
+	if !showR && !showF { // the session cannot be resumed: offer to bring it back
+		if in.canRestore {
+			es = append(es, menuEntry{itemRestore, "B", "Bring the session back and resume it"})
+		}
+		if in.canNew {
+			es = append(es, menuEntry{itemNew, "N", "Continue in a new session (it reads this conversation)"})
+		}
 	}
 	es = append(es, menuEntry{itemRead, "O", "Read the conversation in the browser"})
 	if in.command {

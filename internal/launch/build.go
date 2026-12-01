@@ -39,6 +39,11 @@ func Build(t Target, caps adapters.Caps, action Action, skip bool, override []st
 		app        *adapters.AppCommand
 	)
 	switch {
+	case action == ActionNew:
+		if len(caps.NewSession) == 0 {
+			return Command{}, fmt.Errorf("launch: %s cannot start a session with a prompt: %w", t.Agent, ErrUnsupported)
+		}
+		base, candidates, override = caps.NewSession, caps.ProgramCandidates, nil
 	case len(caps.Resume) > 0 || (len(override) > 0 && caps.App == nil):
 		base, candidates = caps.Resume, caps.ProgramCandidates
 	case caps.App != nil:
@@ -60,7 +65,7 @@ func Build(t Target, caps adapters.Caps, action Action, skip bool, override []st
 
 	var extra []string
 	switch action {
-	case ActionResume:
+	case ActionResume, ActionNew:
 	case ActionFork:
 		if app != nil || len(caps.Fork) == 0 {
 			return Command{}, fmt.Errorf("launch: %s cannot fork a session: %w", t.Agent, ErrUnsupported)
@@ -148,6 +153,12 @@ func substitute(in []string, t Target) ([]string, error) {
 				return nil, fmt.Errorf("launch: session id %q: %w", t.NativeID, ErrUnsafe)
 			}
 			a = strings.ReplaceAll(a, "{id}", t.NativeID)
+		}
+		if strings.Contains(a, "{prompt}") {
+			if !cmdSafe(t.Prompt) {
+				return nil, fmt.Errorf("launch: prompt: %w", ErrUnsafe)
+			}
+			a = strings.ReplaceAll(a, "{prompt}", t.Prompt)
 		}
 		if strings.Contains(a, "{cwd}") {
 			if t.Cwd == "" {

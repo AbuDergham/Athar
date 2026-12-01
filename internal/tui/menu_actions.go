@@ -92,6 +92,10 @@ func (u *ui) openMenu() {
 		}
 	}
 	in.folder = m.folder != "" && in.local && u.svc.dirExists != nil && u.svc.dirExists(m.folder)
+	thisPC := r.Machine == "" || r.Machine == u.app.Machine
+	hasText := r.MessageCount > 0 && (r.Coverage == model.CoverageFull || r.Coverage == model.CoveragePartial)
+	in.canRestore = r.Agent == "claude" && !in.local && thisPC && hasText && r.Cwd != "" && u.svc.restore != nil
+	in.canNew = len(caps.NewSession) > 0 && hasText && u.svc.context != nil
 	if in.cliResume || in.app != "" {
 		_, err := u.svc.build(target(r), caps, launch.ActionResume, false, override)
 		in.command = err == nil
@@ -187,6 +191,10 @@ func (u *ui) runItem(id menuItemID) tea.Cmd {
 		return u.runCopy()
 	case itemFolder:
 		return u.runFolder()
+	case itemRestore:
+		return u.runRestore()
+	case itemNew:
+		return u.runNew()
 	}
 	return nil
 }

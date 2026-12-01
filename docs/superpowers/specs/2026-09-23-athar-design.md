@@ -15,7 +15,7 @@ The owner uses many AI agents (about 25 tools on one Windows PC) and forgets whi
 1. **Coverage beats features.** Every agent that has local history on the owner's PC is supported in v1.
 2. **Never lose history.** Agents delete their own transcripts (Claude Code and Gemini CLI default to 30 days). Athar keeps its own archive and never removes archived sessions or messages on its own.
 3. **Simple.** One screen, a search box and a list. No daemon, no dashboards, no accounts.
-4. **Read-only toward agents.** Athar never writes, creates, locks against deletion, moves or deletes any file in an agent's folders. It never runs an agent binary except when the user resumes a session.
+4. **Read-only toward agents** (one exception since v1.4: the `B` action, when the user presses it, adds one new Claude transcript; see §6.6). Athar never writes, creates, locks against deletion, moves or deletes any file in an agent's folders. It never runs an agent binary except when the user resumes a session.
 5. **Local and private.** No telemetry. The only network traffic is the update check (and the download after the user confirms an update). It can be disabled.
 6. **Arabic-aware search.** Search works for Arabic the way people type it (with or without ال, hamza variants, diacritics), plus English.
 
@@ -461,3 +461,9 @@ Prerequisite on the owner's PC: Go (portable install at `%USERPROFILE%\sdk\go`, 
 - Windows Terminal command line: https://learn.microsoft.com/windows/terminal/command-line-arguments (PR #15897 environment inheritance)
 - SQLite FTS5: https://sqlite.org/fts5.html · SQLite WAL read-only behaviour: https://sqlite.org/wal.html
 - Claude Code `cleanupPeriodDays` (default 30, minimum 1) · Gemini CLI `general.sessionRetention` (enabled, 30 d)
+
+## Addendum (v1.4): bringing deleted sessions back (§6.6)
+
+- **`N` Continue in a new session** (Claude Code, Codex, Gemini CLI; `Caps.NewSession`): Athar writes the archived conversation as Markdown to `%TEMP%\athar\context\` and starts the agent in the project folder (home folder if it is gone) with the prompt "Read the file <path> … continue from where it ended". Shown when the session cannot be resumed. Works for any agent with a NewSession command; nothing is written to agent folders.
+- **`B` Bring back** (Claude Code only, sessions without a live source on this PC, coverage full/partial, a project folder): `internal/restore` rebuilds a transcript under `<root>\projects\<folder>\<new uuid>.jsonl` — user/assistant records in a uuid/parentUuid chain, the `version`/`userType` copied from the newest real transcript on the PC (no guessed schema), tool calls and their (2 KB) outputs as readable text inside the assistant turn, a `custom-title` "↩ <title>". It never touches an existing file (new id, exclusive create, temp name + rename), then reads the file back with the sync reader and deletes it unless every turn reads back unchanged. The new id is remembered (`meta restored:claude:<old id>`) so pressing B again reopens it. Verified on a real 110-message session deleted by Claude Code: `claude --resume` opened it and recalled its content.
+- Prior art: CASR (cross_agent_session_resumer) also writes Claude transcripts under a new id with read-back verification, but guesses the record shape and its license excludes Anthropic, so no code was reused; YashShelar007/claude-desktop-session-restore inspired copying the shape from the app's own records.

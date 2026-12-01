@@ -23,6 +23,7 @@ import (
 	"github.com/AbuDergham/Athar/internal/model"
 	"github.com/AbuDergham/Athar/internal/registry"
 	"github.com/AbuDergham/Athar/internal/render"
+	"github.com/AbuDergham/Athar/internal/restore"
 	"github.com/AbuDergham/Athar/internal/syncer"
 	"github.com/AbuDergham/Athar/internal/update"
 )
@@ -129,16 +130,21 @@ var _ store = (*archive.DB)(nil)
 
 // services are the side effects the UI triggers (fakes in tests).
 type services struct {
-	now         func() time.Time
-	build       func(t launch.Target, caps adapters.Caps, action launch.Action, skip bool, override []string) (launch.Command, error)
-	preflight   func(launch.Command) error
-	start       func(launch.Command) error
-	copy        func(string) error
-	openFolder  func(string) error
-	openFile    func(string) error
-	live        func(roots []string) map[string]launch.LiveInfo
-	render      func(render.Page, string) (string, error)
-	readDir     string // where reading pages are written
+	now        func() time.Time
+	build      func(t launch.Target, caps adapters.Caps, action launch.Action, skip bool, override []string) (launch.Command, error)
+	preflight  func(launch.Command) error
+	start      func(launch.Command) error
+	copy       func(string) error
+	openFolder func(string) error
+	openFile   func(string) error
+	live       func(roots []string) map[string]launch.LiveInfo
+	render     func(render.Page, string) (string, error)
+	readDir    string // where reading pages are written
+	// restore rebuilds a deleted Claude session; context writes a conversation
+	// for "continue in a new session" into contextDir.
+	restore     func(ctx context.Context, req restore.ClaudeRequest) (id, path string, err error)
+	context     func(dir, agentName, title, project string, started time.Time, msgs []model.Message) (string, error)
+	contextDir  string
 	sync        func(ctx context.Context, progress func(syncer.Progress)) (syncer.Report, error)
 	checkUpdate func(ctx context.Context, current string) (*update.Release, error)
 	install     func(ctx context.Context, r *update.Release) error
@@ -159,6 +165,9 @@ func realServices(app App) services {
 		live:       launch.LiveClaudeSessions,
 		render:     render.Write,
 		readDir:    render.DefaultDir(),
+		restore:    restore.Claude,
+		context:    restore.Context,
+		contextDir: filepath.Join(os.TempDir(), "athar", "context"),
 		sync: func(ctx context.Context, progress func(syncer.Progress)) (syncer.Report, error) {
 			return syncer.Run(ctx, app.DB, app.Adapters, app.Env,
 				syncer.Options{Machine: app.Machine, LockDir: app.DataDir, Pacer: pacer}, progress)

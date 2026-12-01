@@ -133,8 +133,12 @@ type Caps struct {
 	// ProgramCandidates are absolute paths tried when Resume[0] is not on PATH.
 	ProgramCandidates []string
 	Fork              []string // extra arguments for a fork; nil if unsupported
-	SkipPermissions   []string // extra arguments to skip permission prompts; nil if none
-	App               *AppCommand
+	// NewSession starts a new interactive session with an initial prompt,
+	// with "{prompt}" (used to continue an old conversation from a transcript
+	// file). nil when unknown for this agent.
+	NewSession      []string
+	SkipPermissions []string // extra arguments to skip permission prompts; nil if none
+	App             *AppCommand
 	// RootEnv is the environment variable that selects the agent's data root
 	// (e.g. "CLAUDE_CONFIG_DIR"). Launch sets it for non-default roots and clears it otherwise.
 	RootEnv string

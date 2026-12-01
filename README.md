@@ -42,6 +42,10 @@ Actions (`Enter`), which also work with the Arabic keyboard layout:
 | `O` (خ) | read the whole conversation in your browser (Arabic displayed right-to-left) |
 | `C` (ؤ) | copy the resume command |
 | `D` (ي) | open the project folder |
+| `B` | **bring a deleted Claude Code session back**: Athar rebuilds it from its archive as a new Claude session and resumes it, so Claude remembers the whole conversation (shown for Claude sessions the agent no longer has) |
+| `N` (ى) | **continue in a new session**: starts Claude Code, Codex or Gemini CLI in the project folder with the old conversation to read (shown when a session can't be resumed) |
+
+`B` is the only time Athar writes into an agent's folder, and only when you press it: it adds one new file, never changes an existing one, and checks the file reads back correctly before opening it. Tool outputs come back cut to their first 2 KB; the model's hidden reasoning is not kept.
 
 ### Keep the archive fresh
 
@@ -114,4 +118,4 @@ MIT © AbuDergham
 
 **التشغيل:** نزّل `athar.exe` من [Releases](https://github.com/AbuDergham/Athar/releases/latest)، حطّه بمجلد إلك (مثلاً `D:\Tools\Athar`)، ودبل كليك. أول مرة بياخد دقيقة أو ثنتين ليقرأ السجل، وبعدها بيفتح فوراً.
 
-**الأزرار:** اكتب لتبحث · `Shift+Enter` بيكمّل الجلسة فوراً بدون أسئلة إذن (dangerously) · `Enter` للخيارات: `R`/ق كمّل الجلسة بتاب جديد · `O`/خ اقرأها بالمتصفح (العربي مرتب) · `C`/ؤ انسخ الأمر · `D`/ي افتح المجلد · `Tab` اختار الوكيل · `Ctrl+T` الفترة · `F2` المصادر والمساعدة.
+**الأزرار:** اكتب لتبحث · `Shift+Enter` بيكمّل الجلسة فوراً بدون أسئلة إذن (dangerously) · `Enter` للخيارات: `R`/ق كمّل الجلسة بتاب جديد · `O`/خ اقرأها بالمتصفح (العربي مرتب) · `C`/ؤ انسخ الأمر · `D`/ي افتح المجلد · `Tab` اختار الوكيل · `Ctrl+T` الفترة · `F2` المصادر والمساعدة. · `B` بيرجّع جلسة Claude محذوفة وبيكمّلها، و `N` بيفتح جلسة جديدة بتقرأ المحادثة القديمة.

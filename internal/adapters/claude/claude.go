@@ -51,6 +51,7 @@ func (adapter) Caps() adapters.Caps {
 		Resume:            []string{"claude", "--resume", "{id}"},
 		ProgramCandidates: []string{`%USERPROFILE%\.local\bin\claude.exe`},
 		Fork:              []string{"--fork-session"},
+		NewSession:        []string{"claude", "{prompt}"},
 		SkipPermissions:   []string{"--dangerously-skip-permissions"},
 		RootEnv:           "CLAUDE_CONFIG_DIR",
 	}

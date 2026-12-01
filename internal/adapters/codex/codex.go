@@ -89,6 +89,7 @@ func (*adapter) Version() int { return 1 }
 func (*adapter) Caps() adapters.Caps {
 	return adapters.Caps{
 		Resume:            []string{"codex", "resume", "{id}"},
+		NewSession:        []string{"codex", "{prompt}"},
 		ProgramCandidates: []string{`%APPDATA%\npm\codex.cmd`},
 		SkipPermissions:   []string{"--dangerously-bypass-approvals-and-sandbox"},
 		RootEnv:           "CODEX_HOME",

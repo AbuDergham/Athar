@@ -372,3 +372,9 @@ func toolCallText(name string, input json.RawMessage) string {
 	}
 	return truncate(name+": "+arg, model.MaxToolOutput)
 }
+
+// ReadTranscriptFile parses one transcript file the way sync does. Athar uses
+// it to check a transcript it rebuilt from the archive before opening it.
+func ReadTranscriptFile(ctx context.Context, path string) (adapters.ReadResult, error) {
+	return readTranscript(ctx, adapters.Source{Adapter: "claude", Path: path, Files: []string{path}})
+}
