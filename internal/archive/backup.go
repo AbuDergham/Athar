@@ -21,7 +21,7 @@ func backupDir(path string) string { return filepath.Join(filepath.Dir(path), "b
 // The date is now's calendar date; a second backup on the same day replaces
 // the first. It also records meta last_backup_at (RFC 3339, UTC).
 func (d *DB) Backup(dir string, now time.Time) (string, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	path := filepath.Join(dir, "archive-"+now.Format("2006-01-02")+".db")

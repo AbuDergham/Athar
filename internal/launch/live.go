@@ -13,7 +13,8 @@ import (
 
 // liveRecord is <root>\sessions\<pid>.json written by Claude Code for every
 // running session. procStart is the process creation time as a Windows
-// FILETIME in decimal (a JSON string; a number is accepted too).
+// FILETIME in decimal (a JSON string; a number is accepted too); on Linux it is
+// the start time in /proc/<pid>/stat (see proc_linux.go).
 type liveRecord struct {
 	PID       int64           `json:"pid"`
 	SessionID string          `json:"sessionId"`

@@ -211,3 +211,56 @@ func TestCopyToClipboardLinux(t *testing.T) {
 		t.Errorf("no display: err = %v", err)
 	}
 }
+
+// TestStartLinuxDefaultTerminal: x-terminal-emulator is followed through its
+// links to a known terminal, and past Debian's ".wrapper" scripts.
+func TestStartLinuxDefaultTerminal(t *testing.T) {
+	for _, tc := range []struct{ link, want string }{
+		{"qterminal", "qterminal"},
+		{"gnome-terminal.wrapper", "gnome-terminal"},
+		{"tilix", "konsole"}, // not a known terminal: the first known one
+	} {
+		body := "exit 0\n"
+		bin := fakeTools(t, map[string]string{"qterminal": body, "gnome-terminal": body, "gnome-terminal.wrapper": body, "tilix": body, "konsole": body})
+		if tc.link == "tilix" {
+			os.Remove(filepath.Join(bin, "gnome-terminal"))
+		}
+		alt := filepath.Join(t.TempDir(), "x-terminal-emulator")
+		if err := os.Symlink(filepath.Join(bin, tc.link), alt); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(alt, filepath.Join(bin, "x-terminal-emulator")); err != nil {
+			t.Fatal(err)
+		}
+		argv, err := terminalArgv(Command{Dir: "/w", Program: "/bin/p"}, getenv, lookPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if argv[0] != filepath.Join(bin, tc.want) {
+			t.Errorf("%s: runs %s, want %s", tc.link, argv[0], tc.want)
+		}
+	}
+}
+
+// TestStartLinuxPassesPath: the agent gets Athar's PATH even when the
+// terminal has another one, without the relative entries.
+func TestStartLinuxPassesPath(t *testing.T) {
+	base := t.TempDir()
+	out := filepath.Join(base, "out.txt")
+	bin := fakeTools(t, map[string]string{
+		"xterm": "PATH=/server/path\nwhile [ \"$1\" != \"-e\" ]; do shift; done\nshift\nexec \"$@\"\n",
+		"agent": "echo \"$PATH\" > " + quoteSh(out) + "\n",
+	})
+	t.Setenv("PATH", ".:"+bin+":/opt/my node/bin")
+	t.Setenv("SHELL", "/bin/true")
+	env := map[string]string{"CODEX_HOME": ""}
+	if err := Start(Command{Dir: base, Program: "agent", Env: env}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := waitFile(t, out), bin+":/opt/my node/bin\n"; got != want {
+		t.Errorf("PATH = %q, want %q", got, want)
+	}
+	if len(env) != 1 {
+		t.Errorf("the caller's variables were changed: %v", env)
+	}
+}

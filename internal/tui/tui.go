@@ -19,6 +19,7 @@ import (
 	"github.com/AbuDergham/Athar/internal/adapters"
 	"github.com/AbuDergham/Athar/internal/archive"
 	"github.com/AbuDergham/Athar/internal/config"
+	"github.com/AbuDergham/Athar/internal/fsread"
 	"github.com/AbuDergham/Athar/internal/launch"
 	"github.com/AbuDergham/Athar/internal/model"
 	"github.com/AbuDergham/Athar/internal/registry"
@@ -92,7 +93,7 @@ func withDefaults(app App, archivePath string) App {
 	if app.Adapters == nil {
 		app.Adapters = registry.All()
 	}
-	copyDir := filepath.Join(os.TempDir(), "athar", "copy")
+	copyDir := fsread.ScratchDir("copy")
 	if app.Env.Home == "" {
 		app.Env = adapters.CurrentEnv(copyDir)
 	}
@@ -167,7 +168,7 @@ func realServices(app App) services {
 		readDir:    render.DefaultDir(),
 		restore:    restore.Claude,
 		context:    restore.Context,
-		contextDir: filepath.Join(os.TempDir(), "athar", "context"),
+		contextDir: fsread.ScratchDir("context"),
 		sync: func(ctx context.Context, progress func(syncer.Progress)) (syncer.Report, error) {
 			return syncer.Run(ctx, app.DB, app.Adapters, app.Env,
 				syncer.Options{Machine: app.Machine, LockDir: app.DataDir, Pacer: pacer}, progress)

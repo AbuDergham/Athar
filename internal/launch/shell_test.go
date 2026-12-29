@@ -249,6 +249,10 @@ func TestTerminalArgv(t *testing.T) {
 		{"alacritty", vars(), installed("alacritty"),
 			[]string{"/opt/bin/alacritty", "--working-directory", "/w/p", "--title", "Fix -- it", "-e"}},
 		{"foot", vars(), installed("foot"), []string{"/opt/bin/foot", "--working-directory=/w/p", "--title=Fix -- it", "--"}},
+		{"qterminal", vars(), installed("qterminal", "xterm"), []string{"/opt/bin/qterminal", "-e"}},
+		{"lxterminal", vars(), installed("lxterminal"), []string{"/opt/bin/lxterminal", "-e"}},
+		{"terminator", vars(), installed("terminator"), []string{"/opt/bin/terminator", "-x"}},
+		{"urxvt", vars(), installed("urxvt"), []string{"/opt/bin/urxvt", "-title", "Fix -- it", "-e"}},
 		{"xfce4", vars(), installed("xfce4-terminal"),
 			[]string{"/opt/bin/xfce4-terminal", "--tab", "--title=Fix -- it", "--working-directory=/w/p", "-x"}},
 	}
@@ -383,4 +387,46 @@ func TestCopyText(t *testing.T) {
 	if c.CopyText() != want || CopyFormat() != format {
 		t.Errorf("CopyText = %q, CopyFormat = %q", c.CopyText(), CopyFormat())
 	}
+}
+
+// TestNewSessionPromptRuns: "continue in a new session" gives the agent its
+// prompt as one argument through each Unix form.
+func TestNewSessionPromptRuns(t *testing.T) {
+	needSh(t)
+	base := t.TempDir()
+	out := filepath.Join(base, "out.txt")
+	prog := fakeProgram(t, base, out)
+	cwd := filepath.Join(base, "it's $(touch pwned)")
+	if err := os.Mkdir(cwd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prompt := "Read the file /Users/u/Library/Caches/athar/it's $(touch pwned)/c.md . Continue: tell me, then wait."
+	caps := adapters.Caps{NewSession: []string{prog, "{prompt}"}, RootEnv: "CLAUDE_CONFIG_DIR"}
+	c, err := Build(Target{Agent: "claude", Cwd: cwd, Prompt: prompt}, caps, ActionNew, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv, err := posixArgv(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac, err := macLine(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, argv := range map[string][]string{
+		"linux": argv, "macOS": {"/bin/sh", "-c", mac}, "copy": {"/bin/sh", "-c", c.Shell},
+	} {
+		os.Remove(out)
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Env = append(os.Environ(), "SHELL=/bin/true", "CLAUDE_CONFIG_DIR=/must/be/cleared", "CODEX_HOME=/kept")
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, b)
+		}
+		got, _ := os.ReadFile(out)
+		if w := want(cwd, "unset", "/kept", prompt); string(got) != w {
+			t.Errorf("%s ran as\n%s\nwant\n%s", name, got, w)
+		}
+	}
+	assertNoPwned(t, base, cwd)
 }

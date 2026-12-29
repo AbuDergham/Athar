@@ -18,6 +18,14 @@ You remember talking to *some* AI agent about *something*, weeks ago, in *some* 
 
 Windows SmartScreen may warn the first time because the exe is not code-signed. Choose *More info → Run anyway*. Release files are signed with [minisign](https://jedisct1.github.io/minisign/) and Athar verifies that signature before installing an update.
 
+### Linux (early support)
+
+There is no Linux download yet: [build from source](#build-from-source) and put `athar` in a folder on your `PATH`. The archive is kept in `~/.local/share/athar`.
+
+- **Terminal:** sessions open in the terminal you run Athar in when it can tell, else `$TERMINAL`, else the system default. Supported: GNOME Terminal, Konsole, Xfce Terminal, kitty, WezTerm, Alacritty, foot, QTerminal, LXTerminal, Terminator, urxvt and xterm.
+- **Copy (`C`)** needs `wl-clipboard` on Wayland, or `xclip` or `xsel` on X11.
+- Updates are not automatic yet: rebuild to update.
+
 ## Use
 
 | Key | Action |
@@ -91,7 +99,8 @@ Missing your agent? See [CONTRIBUTING.md](CONTRIBUTING.md): an adapter is one Go
 ## Build from source
 
 ```sh
-go build -o athar.exe ./cmd/athar
+go build -o athar.exe ./cmd/athar   # Windows
+go build -o athar ./cmd/athar       # Linux
 go test ./...
 ```
 

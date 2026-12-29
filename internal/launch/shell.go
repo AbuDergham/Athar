@@ -149,7 +149,7 @@ type terminal struct {
 // terminals lists the Linux terminals Athar knows, in the order tried when
 // neither the terminal Athar runs in nor $TERMINAL is one of them. Every form
 // takes the command as separate arguments: terminals whose -e takes one
-// string to re-parse (mate-terminal, tilix, terminator, …) and unknown ones
+// string to re-parse (mate-terminal, tilix, …) and unknown ones
 // are never used, since they could run a value through a shell.
 var terminals = []terminal{
 	{"gnome-terminal", "GNOME_TERMINAL_SCREEN", func(dir, _ string) []string {
@@ -174,7 +174,43 @@ var terminals = []terminal{
 		// "--": foot's getopt would otherwise take the command's -c as its own.
 		return append(append(opt("--working-directory=", dir), opt("--title=", title)...), "--")
 	}},
+	// These open a new window; the script enters the folder.
+	{"qterminal", "", func(_, _ string) []string { return []string{"-e"} }},
+	{"lxterminal", "", func(_, _ string) []string { return []string{"-e"} }},
+	{"terminator", "", func(_, _ string) []string { return []string{"-x"} }},
+	{"urxvt", "", func(_, title string) []string { return append(pair("-title", title), "-e") }},
 	{"xterm", "", func(_, title string) []string { return append(pair("-T", title), "-e") }},
+}
+
+// defaultTerminal is the Debian (Ubuntu, Kali) name of the terminal the
+// system is set to use: a chain of links to the real program.
+const defaultTerminal = "x-terminal-emulator"
+
+// knownTerminal finds the terminals entry for the program at path p and the
+// path to run it by. defaultTerminal is followed to the real program; Debian
+// links some terminals through a "<name>.wrapper" script that re-parses -e, so
+// the terminal itself is run instead.
+func knownTerminal(p string, look func(string) (string, error)) (string, terminal, bool) {
+	name := filepath.Base(p)
+	if name == defaultTerminal {
+		real, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			return "", terminal{}, false
+		}
+		p, name = real, filepath.Base(real)
+		if base, ok := strings.CutSuffix(name, ".wrapper"); ok {
+			if p, err = look(base); err != nil {
+				return "", terminal{}, false
+			}
+			name = base
+		}
+	}
+	for _, t := range terminals {
+		if t.name == name {
+			return p, t, true
+		}
+	}
+	return "", terminal{}, false
 }
 
 // opt is []string{flag+value}, or nothing for an empty value.
@@ -196,7 +232,8 @@ func pair(flag, value string) []string {
 // terminalArgv picks the terminal for c and returns its full argv. getenv
 // and look (exec.LookPath) are parameters so tests choose the system.
 // Order: the terminal Athar runs in, $TERMINAL when it names a known terminal,
-// then terminals in order.
+// the system's default terminal (defaultTerminal) when it is a known one, then
+// terminals in order.
 func terminalArgv(c Command, getenv func(string) string, look func(string) (string, error)) ([]string, error) {
 	cmd, err := posixArgv(c)
 	if err != nil {
@@ -217,12 +254,13 @@ func terminalArgv(c Command, getenv func(string) string, look func(string) (stri
 			}
 		}
 	}
-	if name := strings.TrimSpace(getenv("TERMINAL")); name != "" {
+	for _, name := range []string{strings.TrimSpace(getenv("TERMINAL")), defaultTerminal} {
+		if name == "" {
+			continue
+		}
 		if p, err := look(name); err == nil {
-			for _, t := range terminals {
-				if filepath.Base(p) == t.name {
-					return build(p, t), nil
-				}
+			if p, t, ok := knownTerminal(p, look); ok {
+				return build(p, t), nil
 			}
 		}
 	}
@@ -231,7 +269,7 @@ func terminalArgv(c Command, getenv func(string) string, look func(string) (stri
 			return build(p, t), nil
 		}
 	}
-	return nil, fmt.Errorf("no supported terminal found: install gnome-terminal, konsole, xfce4-terminal, kitty, wezterm, alacritty, foot or xterm")
+	return nil, fmt.Errorf("no supported terminal found: install gnome-terminal, konsole, xfce4-terminal, kitty, wezterm, alacritty, foot, qterminal, lxterminal, terminator, urxvt or xterm")
 }
 
 // macLine is what macOS Terminal types into the user's login shell: one

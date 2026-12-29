@@ -30,6 +30,7 @@ func Start(c Command) error {
 	if c.IsApp {
 		return startApp(c)
 	}
+	c.Env = withPath(c.Env, getenv("PATH"))
 	var argv []string
 	if runtime.GOOS == "darwin" {
 		line, err := macLine(c)
@@ -99,6 +100,23 @@ func absPathList(path string) []string {
 			out = append(out, dir)
 		}
 	}
+	return out
+}
+
+// withPath adds Athar's PATH (absolute entries only) to the variables set for
+// the agent. A terminal such as GNOME's opens windows from a server process
+// with the desktop's PATH, where an agent installed with nvm would not find
+// its node. env itself is not changed.
+func withPath(env map[string]string, path string) map[string]string {
+	path = strings.Join(absPathList(path), string(filepath.ListSeparator))
+	if _, set := env["PATH"]; set || path == "" || runtime.GOOS == "darwin" && !shSafe(path) {
+		return env
+	}
+	out := make(map[string]string, len(env)+1)
+	for k, v := range env {
+		out[k] = v
+	}
+	out["PATH"] = path
 	return out
 }
 
@@ -225,7 +243,3 @@ func CopyToClipboard(text string) error {
 	}
 	return errors.New("no clipboard tool found: install wl-clipboard (Wayland) or xclip (X11)")
 }
-
-// processStart is not implemented on Unix yet (plan phase 2: Claude's
-// procStart format there is unknown): no session is ever reported live.
-func processStart(pid uint32) (uint64, bool) { return 0, false }
