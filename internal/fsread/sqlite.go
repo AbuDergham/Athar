@@ -1,6 +1,7 @@
 package fsread
 
 import (
+	"bytes"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -26,6 +27,11 @@ const (
 	sqlitePendingByte = 0x40000000
 	sqliteLockSize    = 512
 	copyChunk         = 1 << 20
+
+	// One attempt refreshes its copy until the files belong together (see
+	// syncCopy): minPasses times, and with a -wal until copyBudget is spent.
+	minPasses  = 3
+	copyBudget = 2 * time.Second
 )
 
 // CopySQLite copies db and its -wal and -shm files (those that exist) into a new
@@ -41,8 +47,9 @@ const (
 //   - The copy is opened read-write (it is private) so SQLite replays the -wal,
 //     then it is converted to a self-contained rollback-journal database: no
 //     sidecar files remain and OpenSQLiteCopy can use immutable=1 safely.
-//   - A copy whose source db changed while it was being copied is retried; if
-//     every attempt changed, the last copy that passed quick_check is returned.
+//   - The db and its -wal (or -journal) must belong together: see syncCopy. A
+//     copy where they may not is retried; if that never succeeds, the last copy
+//     that passed quick_check is returned.
 //   - tempDir "" means os.TempDir(); a tempDir inside db's folder is refused.
 //
 // The returned cleanup is never nil; close any *sql.DB on the copy before calling it.
@@ -115,7 +122,7 @@ func removeAllFunc(dir string) func() {
 }
 
 // copyAndVerify makes one copy attempt in a fresh folder. stable reports that
-// the source db's size and mtime did not change while its files were copied.
+// the copied files belong together (see syncCopy).
 // On error the folder is removed.
 func copyAndVerify(db, tempDir string) (dir, copyPath string, stable bool, err error) {
 	folder, err := os.MkdirTemp(tempDir, copyPrefix)
@@ -129,33 +136,13 @@ func copyAndVerify(db, tempDir string) (dir, copyPath string, stable bool, err e
 	}()
 	copyPath = filepath.Join(folder, filepath.Base(db))
 
-	before, err := Fingerprint([]string{db})
-	if err != nil {
+	if stable, err = syncCopy(copyPath, db); err != nil {
 		return "", "", false, err
-	}
-	// Order matters: the db first, then its journal / WAL, which only grow
-	// with content newer than (or needed to repair) the db copy.
-	if err = copyDBFile(copyPath, db, sqlitePendingByte); err != nil {
-		return "", "", false, err
-	}
-	for _, suffix := range []string{"-journal", "-wal"} {
-		err = copyDBFile(copyPath+suffix, db+suffix, -1)
-		if errors.Is(err, fs.ErrNotExist) {
-			err = nil
-			continue
-		}
-		if err != nil {
-			return "", "", false, err
-		}
 	}
 	// Best effort: SQLite discards and rebuilds a -shm it opens first, and a
 	// writer's exclusive lock can make it unreadable on Windows.
 	if e := copyDBFile(copyPath+"-shm", db+"-shm", -1); e != nil {
 		os.Remove(copyPath + "-shm")
-	}
-	after, err := Fingerprint([]string{db})
-	if err != nil {
-		return "", "", false, err
 	}
 	if err = verifyCopy(copyPath); err != nil {
 		return "", "", false, err
@@ -170,7 +157,208 @@ func copyAndVerify(db, tempDir string) (dir, copyPath string, stable bool, err e
 		}
 		err = nil
 	}
-	return folder, copyPath, before == after, nil
+	return folder, copyPath, stable, nil
+}
+
+// afterDBPass is called after the db file is copied and before its -journal
+// and -wal are. Tests replace it to write to the source at that moment.
+var afterDBPass = func() {}
+
+// syncCopy copies db, its -journal and its -wal to copyPath and repeats until
+// the copies belong together, which it reports as stable.
+//
+// A checkpoint moves pages from the -wal into the db, and the next write then
+// starts the -wal over. If both happen between copying the db and copying the
+// -wal, the moved pages are in neither copy. Repeating is cheap because
+// copyInto only writes what changed, so a later pass takes a fraction of the
+// time of the first and fits between two restarts of the -wal. Without a -wal
+// a busy agent changes the db with every commit and more passes rarely help:
+// the caller falls back on quick_check.
+func syncCopy(copyPath, db string) (stable bool, err error) {
+	start := time.Now()
+	for pass := 1; ; pass++ {
+		stable, err := syncPass(copyPath, db)
+		if stable && err == nil {
+			return true, nil
+		}
+		// Windows refuses to open a -journal or -wal that is being deleted:
+		// that is a change like any other, unless it lasts.
+		if err != nil && !errors.Is(err, fs.ErrPermission) {
+			return false, err
+		}
+		if pass >= minPasses && (!hasWAL(db) || time.Since(start) >= copyBudget) {
+			return false, err
+		}
+	}
+}
+
+func hasWAL(db string) bool {
+	size, _, err := Stat(db + "-wal")
+	return err == nil && size > 0
+}
+
+// syncPass is one pass of syncCopy. Opening a file can take longer than
+// reading it (virus scanners), so what can be opened before the first state is
+// read is.
+func syncPass(copyPath, db string) (stable bool, err error) {
+	src, err := openFile(db)
+	if err != nil {
+		return false, err
+	}
+	defer src.Close()
+	dst, err := os.OpenFile(copyPath, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return false, err
+	}
+	defer closeInto(dst, &err)
+	wal, err := openFile(db + "-wal")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	if wal == nil || err != nil {
+		return syncPassJournal(copyPath, db, src, dst)
+	}
+	defer wal.Close()
+	walDst, err := os.OpenFile(copyPath+"-wal", os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return false, err
+	}
+	defer closeInto(walDst, &err)
+
+	before, err := readHead(wal, walHeaderSize)
+	if err != nil {
+		return false, err
+	}
+	if len(before) == 0 { // emptied or not written yet: the db alone counts
+		walDst.Truncate(0) //nolint:errcheck // quick_check decides about the copy
+		return syncPassJournal(copyPath, db, src, dst)
+	}
+	// Order matters: the db first, then its -wal, which only grows with
+	// content newer than the db copy.
+	if err := copyInto(dst, src, sqlitePendingByte); err != nil {
+		return false, err
+	}
+	afterDBPass()
+	if err := copyInto(walDst, wal, -1); err != nil {
+		return false, err
+	}
+	after, err := readHead(wal, walHeaderSize)
+	if err != nil {
+		return false, err
+	}
+	// The same -wal that did not start over holds everything a checkpoint
+	// wrote to the db meanwhile, so the db may have changed. A -wal that was
+	// deleted and created again is another file.
+	if !bytes.Equal(before, after) {
+		return false, nil
+	}
+	opened, err := wal.Stat()
+	if err != nil {
+		return false, err
+	}
+	now, err := os.Stat(db + "-wal")
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil && os.SameFile(opened, now), err
+}
+
+// syncPassJournal is syncPass for a db without a -wal.
+func syncPassJournal(copyPath, db string, src, dst *os.File) (stable bool, err error) {
+	before, err := readDBState(src, db)
+	if err != nil {
+		return false, err
+	}
+	if err := copyInto(dst, src, sqlitePendingByte); err != nil {
+		return false, err
+	}
+	afterDBPass()
+	err = copyDBFile(copyPath+"-journal", db+"-journal", -1)
+	if errors.Is(err, fs.ErrNotExist) {
+		// Gone since an earlier pass: its copy must not be replayed.
+		err = os.Remove(copyPath + "-journal")
+		if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+	}
+	if err != nil {
+		return false, err
+	}
+	after, err := readDBState(src, db)
+	if err != nil {
+		return false, err
+	}
+	// A -wal that exists now has content the copy lacks.
+	if hasWAL(db) {
+		return false, nil
+	}
+	return before.belongsWith(after), nil
+}
+
+// closeInto closes f and keeps its error when there is no earlier one.
+func closeInto(f *os.File, err *error) {
+	if cerr := f.Close(); *err == nil && cerr != nil {
+		*err = cerr
+	}
+}
+
+// walHeaderSize is the -wal header. Its salts change each time the -wal
+// starts over (sqlite.org/fileformat.html, 4.1).
+const walHeaderSize = 32
+
+// dbState is what tells whether a db without a -wal was changed.
+type dbState struct {
+	size    int64
+	mtime   time.Time
+	header  []byte // db bytes 0-99, with the change counter
+	journal []byte // -journal header; nil when there is no transaction to roll back
+}
+
+// readDBState reads the db before its journal: a transaction that changed the
+// header earlier and is still writing then shows its journal.
+func readDBState(src *os.File, db string) (dbState, error) {
+	var st dbState
+	info, err := src.Stat()
+	if err != nil {
+		return st, err
+	}
+	st.size, st.mtime = info.Size(), info.ModTime()
+	if st.header, err = readHead(src, 100); err != nil {
+		return st, err
+	}
+	j, err := openFile(db + "-journal")
+	if errors.Is(err, fs.ErrNotExist) {
+		return st, nil
+	}
+	if err != nil {
+		return st, err
+	}
+	defer j.Close()
+	if st.journal, err = readHead(j, 28); err != nil {
+		return st, err
+	}
+	if len(st.journal) == 0 || st.journal[0] == 0 { // finished (journal_mode=TRUNCATE, PERSIST)
+		st.journal = nil
+	}
+	return st, nil
+}
+
+// belongsWith reports whether a db copied between states a and b, followed by
+// its journal, make one consistent database: the db did not change, and a
+// transaction that was writing at the start still has its journal at the end.
+func (a dbState) belongsWith(b dbState) bool {
+	return a.size == b.size && a.mtime.Equal(b.mtime) && bytes.Equal(a.header, b.header) &&
+		(a.journal == nil || bytes.Equal(a.journal, b.journal))
+}
+
+// readHead reads up to n bytes from the start of f.
+func readHead(f *os.File, n int) ([]byte, error) {
+	buf := make([]byte, n)
+	m, err := f.ReadAt(buf, 0)
+	if err != nil && err != io.EOF {
+		return nil, err
+	}
+	return buf[:m], nil
 }
 
 // verifyCopy opens the private copy read-write (so SQLite replays the -wal or
@@ -222,30 +410,66 @@ func verifyCopy(copyPath string) (err error) {
 	return nil
 }
 
-// copyDBFile copies src to a new file dst, reading src through the
-// share-everything Open. When lockStart >= 0, the sqliteLockSize bytes at
-// lockStart are read on their own and zero-filled if another handle holds a
-// Windows byte-range lock on them (SQLite's lock bytes never hold data).
+// copyDBFile makes the file dst the same as src (see copyInto), reading src
+// through the share-everything Open.
 func copyDBFile(dst, src string, lockStart int64) (err error) {
 	in, err := openFile(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	out, err := os.OpenFile(dst, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if cerr := out.Close(); err == nil && cerr != nil {
-			err = cerr
-		}
-	}()
+	defer closeInto(out, &err)
+	return copyInto(out, in, lockStart)
+}
+
+// copyInto makes out the same as in. An out from an earlier pass is updated in
+// place: only the chunks that differ are written. When lockStart >= 0, the
+// sqliteLockSize bytes at lockStart are read on their own and zero-filled if
+// another handle holds a Windows byte-range lock on them (SQLite's lock bytes
+// never hold data).
+func copyInto(out, in *os.File, lockStart int64) error {
+	info, err := out.Stat()
+	if err != nil {
+		return err
+	}
+	oldSize := info.Size()
 
 	lockEnd := lockStart + sqliteLockSize
 	inLock := func(off int64) bool { return lockStart >= 0 && off >= lockStart && off < lockEnd }
 	buf := make([]byte, copyChunk)
+	var old []byte
+	if oldSize > 0 {
+		old = make([]byte, copyChunk)
+	}
 	var off int64
+	// put writes b at off unless dst already holds it.
+	put := func(b []byte) error {
+		end := off + int64(len(b))
+		if end <= oldSize {
+			if _, err := out.ReadAt(old[:len(b)], off); err != nil {
+				return err
+			}
+			if bytes.Equal(old[:len(b)], b) {
+				off = end
+				return nil
+			}
+		}
+		if _, err := out.WriteAt(b, off); err != nil {
+			return err
+		}
+		off = end
+		return nil
+	}
+	finish := func() error {
+		if off < oldSize {
+			return out.Truncate(off)
+		}
+		return nil
+	}
 	for {
 		n := int64(len(buf))
 		switch {
@@ -262,24 +486,22 @@ func copyDBFile(dst, src string, lockStart int64) (err error) {
 			}
 			end := min(lockEnd, info.Size())
 			if end <= off {
-				return nil
+				return finish()
 			}
 			zero := buf[:end-off]
 			clear(zero)
-			if _, werr := out.Write(zero); werr != nil {
+			if werr := put(zero); werr != nil {
 				return werr
 			}
-			off = end
 			continue
 		}
 		if m > 0 {
-			if _, werr := out.Write(buf[:m]); werr != nil {
+			if werr := put(buf[:m]); werr != nil {
 				return werr
 			}
-			off += int64(m)
 		}
 		if rerr == io.EOF {
-			return nil
+			return finish()
 		}
 		if rerr != nil {
 			return rerr
