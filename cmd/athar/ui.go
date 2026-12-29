@@ -10,6 +10,7 @@ import (
 
 	"github.com/AbuDergham/Athar/internal/archive"
 	"github.com/AbuDergham/Athar/internal/config"
+	"github.com/AbuDergham/Athar/internal/schedule"
 	"github.com/AbuDergham/Athar/internal/syncer"
 	"github.com/AbuDergham/Athar/internal/tui"
 )
@@ -99,6 +100,7 @@ func openAndRunUI(opts options, exe, dataDir string, sys *system) error {
 		Config:   cfg,
 		Version:  version,
 		FirstRun: lastSync == "",
+		SyncJob:  syncJob(opts, exe, dataDir),
 		// a broken athar.toml may hold "[update] check = false": no network then
 		NoUpdate: opts.noUpdateCheck || cfgErr != nil,
 	})
@@ -109,6 +111,15 @@ func openAndRunUI(opts options, exe, dataDir string, sys *system) error {
 		return fmt.Errorf("athar: %w", err)
 	}
 	return err
+}
+
+// syncJob is what the daily sync runs: this athar with the same data folder.
+func syncJob(opts options, exe, dataDir string) schedule.Job {
+	j := schedule.Job{Exe: exe, Args: []string{"--sync"}}
+	if opts.dataDir != "" {
+		j.Args = append(j.Args, "--data-dir", dataDir)
+	}
+	return j
 }
 
 // rescan is --rescan without --sync: re-read every source with a progress

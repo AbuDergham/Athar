@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ func TestApplyInsertStoresEverything(t *testing.T) {
 		Coverage: model.CoverageFull, Origin: model.OriginLive,
 		StartedAt: s.StartedAt, UpdatedAt: s.UpdatedAt, MessageCount: 4, HitSeq: -1,
 	}
-	if r != want {
+	if !reflect.DeepEqual(r, want) {
 		t.Errorf("row =\n%+v\nwant\n%+v", r, want)
 	}
 	got, err := d.Messages(r.SessionID)

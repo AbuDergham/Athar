@@ -17,6 +17,11 @@ const (
 	itemFolder                    // D: open the project folder
 	itemRestore                   // B: bring a deleted Claude session back (rebuilt transcript)
 	itemNew                       // N: continue in a new session that reads the old conversation
+	itemOther                     // A: the same with another agent
+	itemAgent                     // 1, 2…: an agent of the list A opens
+	itemExport                    // E: save as Markdown
+	itemPin                       // P: pin to the top, or unpin
+	itemTags                      // T: edit the tags
 )
 
 // arabic101 maps a Latin letter key to the character the same physical key
@@ -46,7 +51,8 @@ func itemForKey(text string) (menuItemID, bool) {
 	for _, k := range []struct {
 		latin rune
 		id    menuItemID
-	}{{'r', itemResume}, {'f', itemFork}, {'o', itemRead}, {'c', itemCopy}, {'d', itemFolder}, {'b', itemRestore}, {'n', itemNew}} {
+	}{{'r', itemResume}, {'f', itemFork}, {'o', itemRead}, {'c', itemCopy}, {'d', itemFolder}, {'b', itemRestore}, {'n', itemNew},
+		{'a', itemOther}, {'e', itemExport}, {'p', itemPin}, {'t', itemTags}} {
 		if isLetterKey(text, k.latin) {
 			return k.id, true
 		}

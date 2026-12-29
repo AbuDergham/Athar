@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/AbuDergham/Athar/internal/adapters/claude"
 	"github.com/AbuDergham/Athar/internal/fsread"
@@ -118,6 +119,19 @@ func Context(dir, agentName, title, project string, started time.Time, msgs []mo
 // launcher validates.
 func Prompt(path string) string {
 	return "Read the file " + path + " . It is an earlier conversation of ours that was deleted. " +
+		"Continue from where it ended: first tell me in two lines where we stopped, then wait for me."
+}
+
+// PromptFrom is Prompt for a session of another agent than the one the
+// conversation was held with.
+func PromptFrom(path, agentName string) string {
+	name := strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == ' ' || r == '-' || r == '.' {
+			return r
+		}
+		return -1
+	}, agentName)
+	return "Read the file " + path + " . It is my earlier conversation with " + name + ", another AI agent. " +
 		"Continue from where it ended: first tell me in two lines where we stopped, then wait for me."
 }
 

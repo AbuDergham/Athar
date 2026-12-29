@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/AbuDergham/Athar/internal/adapters"
 	"github.com/AbuDergham/Athar/internal/archive"
+	"github.com/AbuDergham/Athar/internal/schedule"
 	"github.com/AbuDergham/Athar/internal/update"
 )
 
@@ -20,10 +22,15 @@ type sourcesData struct {
 	path     string
 	size     int64
 	lastSync time.Time
+
+	daily        bool // the daily sync can be shown and changed
+	dailyState   schedule.State
+	dailyCommand string // what it runs when that is not this Athar
+	dailyErr     error
 }
 
 func (u *ui) sourcesCmd() tea.Cmd {
-	st, machine, size := u.st, u.app.Machine, u.svc.fileSize
+	st, machine, size, daily := u.st, u.app.Machine, u.svc.fileSize, u.svc.scheduleState
 	return func() tea.Msg {
 		d := &sourcesData{path: st.Path()}
 		var err error
@@ -34,6 +41,10 @@ func (u *ui) sourcesCmd() tea.Cmd {
 		}
 		if v, e := st.Meta(metaLastSync); e == nil && v != "" {
 			d.lastSync, _ = time.Parse(time.RFC3339, v)
+		}
+		if daily != nil {
+			d.dailyState, d.dailyCommand, d.dailyErr = daily()
+			d.daily = !errors.Is(d.dailyErr, schedule.ErrUnsupported)
 		}
 		return sourcesMsg{data: d, err: err}
 	}
@@ -57,8 +68,19 @@ func (u *ui) keySources(msg tea.KeyPressMsg) tea.Cmd {
 	case "end":
 		u.srcTop = 1 << 30
 	default:
-		if isLetterKey(msg.Text, 'u') && u.release != nil {
-			u.screen, u.notesTop = screenNotes, 0
+		if isLetterKey(msg.Text, 't') {
+			return u.openStats()
+		}
+		if isLetterKey(msg.Text, 's') {
+			return u.toggleDaily()
+		}
+		if isLetterKey(msg.Text, 'u') {
+			switch {
+			case u.release != nil:
+				u.screen, u.notesTop, u.installErr = screenNotes, 0, nil
+			case u.updatesEnabled() && !u.checking:
+				return u.updateCheckCmd()
+			}
 		}
 	}
 	return nil
@@ -76,15 +98,93 @@ func (u *ui) viewSources() string {
 	if u.app.Version != "" {
 		title += " · Athar " + u.app.Version
 	}
-	return u.scrollPage(title, body, &u.srcTop,
-		keyHelp("↑↓", "scroll", "Esc", "back")+u.updateKeyHint())
+	keys := keyHelp("↑↓", "scroll", "T", "usage")
+	if u.src != nil && u.src.daily {
+		keys += "  " + keyHelp("S", "daily sync")
+	}
+	keys += u.updateKeyHint() + "  " + keyHelp("Esc", "back")
+	switch {
+	case u.scheduling:
+		keys = styleDim.Render("Changing the daily sync…")
+	case u.status != "" && u.svc.now().Sub(u.statusAt) < statusFor:
+		style := styleOK
+		if u.statusErr {
+			style = styleErr
+		}
+		keys = style.Render(displayText(u.status, u.mode))
+	}
+	return u.scrollPage(title, body, &u.srcTop, keys)
+}
+
+// scheduleMsg reports a change of the daily sync.
+type scheduleMsg struct {
+	on  bool
+	err error
+}
+
+// toggleDaily (S) turns the daily sync on or off. When it runs another
+// command (Athar was moved), S makes it run this Athar.
+func (u *ui) toggleDaily() tea.Cmd {
+	if u.src == nil || !u.src.daily || u.scheduling || u.svc.scheduleSet == nil {
+		return nil
+	}
+	on, set := u.src.dailyState != schedule.On, u.svc.scheduleSet
+	u.scheduling = true
+	return func() tea.Msg { return scheduleMsg{on: on, err: set(on)} }
+}
+
+func (u *ui) onSchedule(m scheduleMsg) tea.Cmd {
+	u.scheduling = false
+	text := "The daily sync is off"
+	switch {
+	case m.err != nil:
+		text = "The daily sync was not changed: " + strings.Join(strings.Fields(m.err.Error()), " ")
+	case m.on:
+		text = "Athar will sync every day at " + schedule.At
+	}
+	return tea.Batch(u.setStatus(text, m.err != nil), u.sourcesCmd())
+}
+
+// dailyText describes the daily sync on the Sources & help screen.
+func (d *sourcesData) dailyText() (text string, warn bool) {
+	switch {
+	case d.dailyErr != nil:
+		return "Daily sync: unknown (" + strings.Join(strings.Fields(d.dailyErr.Error()), " ") + ")", true
+	case d.dailyState == schedule.On:
+		return "Daily sync: on, every day at " + schedule.At + ", also when Athar is closed — press S to turn it off", false
+	case d.dailyState == schedule.Other:
+		return "Daily sync: on, but it runs another command: " + d.dailyCommand + " — press S to make it run this Athar", true
+	}
+	return "Daily sync: off — press S to keep the archive fresh when Athar is closed", false
 }
 
 func (u *ui) updateKeyHint() string {
-	if u.release == nil {
-		return ""
+	switch {
+	case u.release != nil:
+		return "  " + keyHelp("U", "what's new")
+	case u.updatesEnabled():
+		return "  " + keyHelp("U", "check for updates")
 	}
-	return "  " + keyHelp("U", "what's new")
+	return ""
+}
+
+// updateText says on the Sources & help screen where updates stand, when
+// there is none to install. Silence looks like a broken updater.
+func (u *ui) updateText() (text string, warn bool) {
+	v := u.app.Version
+	switch {
+	case v == "" || v == "dev":
+		return "Updates: this Athar was built from source, so it cannot update itself. Get a release from https://github.com/" + update.Repo + "/releases", true
+	case !u.updatesEnabled():
+		return "Updates: Athar does not look for updates (turned off with --no-update-check or athar.toml)", false
+	case u.checking:
+		return "Updates: checking…", false
+	case u.checkErr != nil:
+		return "Updates: the check failed: " + u.checkErr.Error() + " — press U to try again", true
+	case u.checkedAt.IsZero():
+		return "Updates: not checked yet — press U to check", false
+	}
+	return "Updates: " + v + " is the newest version (checked " + agoWords(u.svc.now(), u.checkedAt) + ") — press U to check again", false
 }
 
 // scrollPage renders a titled, scrollable page with a key line at the bottom.
@@ -106,6 +206,7 @@ func (u *ui) sourcesView() sourcesView {
 		release: u.release, mode: u.mode, modeNote: u.modeNote, err: u.srcErr,
 		hostname: u.app.Hostname, machine: u.app.Machine,
 	}
+	v.update, v.updateWarn = u.updateText()
 	if u.src != nil {
 		v.data = *u.src
 	}
@@ -123,6 +224,9 @@ type sourcesView struct {
 	modeNote string
 	hostname string
 	machine  string
+
+	update     string // where updates stand when release is nil
+	updateWarn bool
 }
 
 // sourcesLines renders the Sources & help screen body:
@@ -284,17 +388,29 @@ func sourcesLines(v sourcesView, width int) []string {
 	if v.hostname != "" || v.machine != "" {
 		para(" ", "   ", "This PC: "+strings.TrimSpace(v.hostname+" ("+v.machine+")")+" · sessions last seen on another PC are read only", nil)
 	}
+	if v.data.daily {
+		if text, warn := v.data.dailyText(); warn {
+			para(" ", "   ", text, styleWarn.Render)
+		} else {
+			para(" ", "   ", text, nil)
+		}
+	}
 	if v.release != nil {
 		para(" ", "   ", "Update "+v.release.Version+" available — press U for what's new", styleWarn.Render)
+	} else if v.updateWarn {
+		para(" ", "   ", v.update, styleWarn.Render)
+	} else if v.update != "" {
+		para(" ", "   ", v.update, nil)
 	}
 	para(" ", "   ", "Arabic display: "+v.modeNote, nil)
 	add("")
 	add(styleBold.Render(" Keys & search"))
 	for _, help := range []string{
-		"↑↓ PgUp PgDn Home End move · Ctrl+↑/↓ jump between days · Enter actions · Shift+Enter resume without permission prompts · Tab agent · Ctrl+T time · F2 sources & help · Esc clears the search, or quits when it is empty · Ctrl+C quits",
+		"↑↓ PgUp PgDn Home End move · Ctrl+↑/↓ jump between days · Enter actions · Shift+Enter resume without permission prompts · Tab agent · Ctrl+P project · Ctrl+T time · F2 sources & help · Esc clears the search, or quits when it is empty · Ctrl+C quits",
 		`"exact phrase" · words may be in different messages · words under 3 letters match titles and projects only · Arabic works with or without ال, hamza forms and diacritics`,
 		// two spaces after 🗄: its glyph spills into the next cell (§2.6 spike)
-		"Markers: " + markLive + " open in another window · " + markMissing + "  archive only (the agent deleted its copy) · (titles) (prompts) … how much of the conversation Athar could read",
+		`#tag shows the sessions with that tag; add tags with Enter, T`,
+		"Markers: " + markPinned + " pinned · " + markLive + " open in another window · " + markMissing + "  archive only (the agent deleted its copy) · (titles) (prompts) … how much of the conversation Athar could read",
 	} {
 		para("   ", "   ", help, nil)
 	}
@@ -386,6 +502,12 @@ func (u *ui) viewNotes() string {
 		notes = "(no release notes)"
 	}
 	body := []string{""}
+	if u.installErr != nil { // in full: the status line would cut it
+		for _, l := range displayLines("Update failed: "+u.installErr.Error(), max(1, u.width-2), u.mode, false) {
+			body = append(body, styleErr.Render(" "+l))
+		}
+		body = append(body, "")
+	}
 	for _, l := range displayLines(notes, max(1, u.width-2), u.mode, false) {
 		body = append(body, " "+l)
 	}
@@ -396,8 +518,8 @@ func (u *ui) viewNotes() string {
 	switch {
 	case u.installing:
 		keys = styleDim.Render("Installing " + r.Version + "…")
-	case u.status != "" && u.statusErr:
-		keys = styleErr.Render(displayText(u.status, u.mode)) + "  " + keyHelp("Esc", "back")
+	case u.installErr != nil:
+		keys = keyHelp("I", "try again", "↑↓", "scroll", "Esc", "back")
 	}
 	return u.scrollPage(" Athar "+r.Version+" — what's new", body, &u.notesTop, keys)
 }

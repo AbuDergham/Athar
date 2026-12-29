@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -120,7 +121,11 @@ func Open(path string) (*DB, error) {
 		sdb.Close()
 		return nil, fmt.Errorf("archive %s: %w", path, err)
 	}
-	if err := d.migrate(); err != nil {
+	err = d.migrate()
+	if err == nil {
+		err = d.addMarks()
+	}
+	if err != nil {
 		sdb.Close()
 		return nil, err
 	}
@@ -134,6 +139,41 @@ func Open(path string) (*DB, error) {
 		// Best effort: another Athar may be applying a big source right now
 		// (SQLITE_BUSY after the busy timeout); the check then runs again next time.
 		_ = d.SetMeta("last_check_at", time.Now().UTC().Format(time.RFC3339))
+	}
+	return d, nil
+}
+
+// OpenReadOnly opens an existing archive for reading only, next to an Athar
+// that may be writing to it. It never creates, upgrades or repairs anything.
+func OpenReadOnly(path string) (*DB, error) {
+	if fi, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("no archive at %s: open Athar once to create it", path)
+	} else if fi.IsDir() {
+		return nil, fmt.Errorf("archive %s is a folder", path)
+	}
+	// Not mode=ro: a WAL database may need its -shm file recreated to be read.
+	sdb, err := sql.Open("sqlite", dsn(path)+"&mode=rw&_pragma=query_only(1)")
+	if err != nil {
+		return nil, err
+	}
+	sdb.SetMaxOpenConns(maxConns)
+	home, _ := os.UserHomeDir()
+	d := &DB{db: sdb, path: path, home: home, proj: newProjects()}
+	v, err := d.Meta("schema_version")
+	switch {
+	case err != nil:
+		err = fmt.Errorf("cannot read the archive %s: %w", path, err)
+	case v != strconv.Itoa(schemaVersion):
+		err = fmt.Errorf("the archive %s has schema %q, this Athar reads %d", path, v, schemaVersion)
+	default:
+		var ok bool
+		if ok, err = d.hasMarks(); err == nil && !ok {
+			err = fmt.Errorf("the archive %s is from an older Athar: open this version of Athar once", path)
+		}
+	}
+	if err != nil {
+		sdb.Close()
+		return nil, err
 	}
 	return d, nil
 }

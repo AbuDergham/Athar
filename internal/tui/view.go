@@ -20,6 +20,10 @@ func (u *ui) View() tea.View {
 		content = u.viewSources()
 	case u.screen == screenNotes:
 		content = u.viewNotes()
+	case u.screen == screenProjects:
+		content = u.viewProjects()
+	case u.screen == screenStats:
+		content = u.viewStats()
 	default:
 		content = u.viewMain()
 	}
@@ -51,6 +55,9 @@ func (u *ui) chips() string {
 	t := "[" + u.timeRange.String() + "]"
 	if u.timeRange != rangeAny {
 		t = styleKey.Render(t)
+	}
+	if p := u.projectChip(); p != "" {
+		a += " " + styleKey.Render("["+p+"]")
 	}
 	return a + " " + t
 }
@@ -199,6 +206,16 @@ func (u *ui) emptyMessage() string {
 		withAll = append(withAll, "all agents")
 		keys = append(keys, "Tab")
 	}
+	if f.Project != "" {
+		desc = append(desc, u.project.Name)
+		withAll = append(withAll, "all projects")
+		keys = append(keys, "Ctrl+P")
+	}
+	if len(f.Tags) > 0 {
+		desc = append(desc, hashTags(f.Tags))
+		withAll = append(withAll, "any tag")
+		keys = append(keys, "Esc")
+	}
 	if !f.Since.IsZero() {
 		desc = append(desc, u.timeRange.String())
 		withAll = append(withAll, "any time")
@@ -278,6 +295,11 @@ func (u *ui) menuLines(width int) []string {
 			out = append(out, st(" "+l))
 		}
 	}
+	if m.edit != nil {
+		out = append(out, "", " Tags: "+m.edit.view(max(1, width-9), u.mode, "for example: work deploy"))
+		add("Words separated by spaces · Enter saves · Esc cancels", styleDim.Render)
+		return out
+	}
 	if m.warning != "" && m.entries[m.sel].id == itemResume {
 		add("⚠ "+m.warning, styleWarn.Render)
 	} else if m.warning != "" {
@@ -290,7 +312,7 @@ func (u *ui) menuLines(width int) []string {
 	case m.busy != "":
 		add(m.busy, styleDim.Render)
 	default:
-		add("↑↓ Enter, or press a key · Esc closes", styleDim.Render)
+		add(map[bool]string{true: "↑↓ Enter, or press a key · Esc goes back", false: "↑↓ Enter, or press a key · Esc closes"}[m.main != nil], styleDim.Render)
 	}
 	return out
 }
@@ -327,11 +349,11 @@ func (u *ui) statusLine(w int) string {
 
 func (u *ui) keysLine(w int) string {
 	if u.menu != nil {
-		return fit(" "+keyHelp("↑↓", "choose", "Enter", "run", "R F ! O C D", "keys", "Esc", "close"), w)
+		return fit(" "+keyHelp("↑↓", "choose", "Enter", "run", "R O E…", "keys", "Esc", "close"), w)
 	}
 	esc := "quit"
 	if u.input.Value() != "" {
 		esc = "clear"
 	}
-	return fit(" "+keyHelp("↑↓", "move", "Enter", "actions", "⇧Enter", "resume, no prompts", "Tab", "agent", "Ctrl+T", "time", "F2", "sources & help", "Esc", esc), w)
+	return fit(" "+keyHelp("↑↓", "move", "Enter", "actions", "⇧Enter", "resume, no prompts", "Tab", "agent", "Ctrl+P", "project", "Ctrl+T", "time", "F2", "sources & help", "Esc", esc), w)
 }

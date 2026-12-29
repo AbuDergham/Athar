@@ -117,7 +117,7 @@ Windows terminals render Arabic poorly (no bidi reordering, sometimes no shaping
 
 ### 2.7 Keys
 
-Main screen: `↑↓` `PgUp` `PgDn` `Home` `End` move · `Ctrl+↑/↓` jump between day headers · `Enter` action menu · `Shift+Enter` resume without permission prompts · `Tab` agent filter · `Ctrl+T` time filter · `F2` sources & help · `Esc` clears the search, or quits when the search is empty · `Ctrl+C` quits.
+Main screen: `↑↓` `PgUp` `PgDn` `Home` `End` move · `Ctrl+↑/↓` jump between day headers · `Enter` action menu · `Shift+Enter` resume without permission prompts · `Tab` agent filter · `Ctrl+P` project filter · `Ctrl+T` time filter · `F2` sources & help · `Esc` clears the search, or quits when the search is empty · `Ctrl+C` quits.
 
 ### 2.8 Empty and failed states
 
@@ -473,3 +473,14 @@ Prerequisite on the owner's PC: Go (portable install at `%USERPROFILE%\sdk\go`, 
 - **`N` Continue in a new session** (Claude Code, Codex, Gemini CLI; `Caps.NewSession`): Athar writes the archived conversation as Markdown to `%TEMP%\athar\context\` and starts the agent in the project folder (home folder if it is gone) with the prompt "Read the file <path> … continue from where it ended". Shown when the session cannot be resumed. Works for any agent with a NewSession command; nothing is written to agent folders.
 - **`B` Bring back** (Claude Code only, sessions without a live source on this PC, coverage full/partial, a project folder): `internal/restore` rebuilds a transcript under `<root>\projects\<folder>\<new uuid>.jsonl` — user/assistant records in a uuid/parentUuid chain, the `version`/`userType` copied from the newest real transcript on the PC (no guessed schema), tool calls and their (2 KB) outputs as readable text inside the assistant turn, a `custom-title` "↩ <title>". It never touches an existing file (new id, exclusive create, temp name + rename), then reads the file back with the sync reader and deletes it unless every turn reads back unchanged. The new id is remembered (`meta restored:claude:<old id>`) so pressing B again reopens it. Verified on a real 110-message session deleted by Claude Code: `claude --resume` opened it and recalled its content.
 - Prior art: CASR (cross_agent_session_resumer) also writes Claude transcripts under a new id with read-back verification, but guesses the record shape and its license excludes Anthropic, so no code was reused; YashShelar007/claude-desktop-session-restore inspired copying the shape from the app's own records.
+
+## Addendum (v1.6): seven features
+
+- **Pins and tags in the archive:** a new table `session_marks(agent, native_id, pinned_at, tags, norm_tags)`, keyed by the agent's own id so that marks survive re-reads, deletion by the agent and `B` (which copies them to the rebuilt session). The schema version stays 1: the table is only an addition, which v1.5.0 and older ignore, so people can go back to them with the same archive and keep their pins and tags.
+- **`P` pin, `T` tags:** pinned sessions come first in the timeline and within each group of search results. `#tag` in the search box filters by a tag that exists; any other `#word` is searched as text.
+- **`Ctrl+P` project filter:** a list to choose from. Two spellings of a Windows path are one project.
+- **`A` continue with another agent:** `N` with a different installed agent that has `Caps.NewSession`.
+- **`E` Markdown export** (`internal/export`): to the Downloads folder, never over an existing file. `internal/redact` hides known key formats, private keys, bearer tokens, passwords in URLs and `password=`-style values. It is best effort, and the status line says to read the file.
+- **`athar --mcp`** (`internal/mcp`): an MCP server on standard input and output with the read-only tools `search_history` and `read_session`. The archive is opened with `query_only`. Without `--all-projects` only sessions of the project of the working folder are visible, compared as whole paths; the ids of other sessions get the same answer as ids that do not exist. Text goes through `internal/redact`.
+- **Daily sync** (`internal/schedule`, `S` on F2): the task "Athar sync" (Task Scheduler) or `athar-sync.timer` (systemd user timer). F2 compares its command with the running program and says when they differ.
+- **Usage** (`T` on F2): sessions per week, agent and project, counted from the archive.

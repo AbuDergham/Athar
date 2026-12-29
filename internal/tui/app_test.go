@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -45,6 +46,12 @@ func (f *fakeStore) Search(fl archive.Filter, limit, offset int) ([]archive.Row,
 		if fl.Agent != "" && r.Agent != fl.Agent {
 			continue
 		}
+		if fl.Project != "" && r.ProjectPath != fl.Project {
+			continue
+		}
+		if len(fl.Tags) > 0 && !slices.Contains(r.Tags, fl.Tags[0]) {
+			continue
+		}
 		if !fl.Since.IsZero() && r.UpdatedAt.Before(fl.Since) {
 			continue
 		}
@@ -67,7 +74,12 @@ func (f *fakeStore) Search(fl archive.Filter, limit, offset int) ([]archive.Row,
 		}
 		out = append(out, r)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Pinned != out[j].Pinned {
+			return out[i].Pinned
+		}
+		return out[i].UpdatedAt.After(out[j].UpdatedAt)
+	})
 	if offset >= len(out) {
 		return nil, nil
 	}
@@ -123,6 +135,61 @@ func (f *fakeStore) SetMeta(k, v string) error {
 	defer f.mu.Unlock()
 	f.meta[k] = v
 	return nil
+}
+
+func (f *fakeStore) row(id int64) *archive.Row {
+	for i := range f.rows {
+		if f.rows[i].SessionID == id {
+			return &f.rows[i]
+		}
+	}
+	return nil
+}
+
+func (f *fakeStore) SetPinned(id int64, pinned bool, _ time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.row(id).Pinned = pinned
+	return nil
+}
+
+func (f *fakeStore) SetTags(id int64, tags []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.row(id).Tags = tags
+	return nil
+}
+
+func (f *fakeStore) CopyMarks(agent, from, to string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.meta["marks:"+agent+":"+to] = from
+	return nil
+}
+
+func (f *fakeStore) Tags() ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, r := range f.rows {
+		out = append(out, r.Tags...)
+	}
+	return out, nil
+}
+
+func (f *fakeStore) Projects() ([]archive.Project, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []archive.Project
+	for _, r := range f.rows {
+		out = append(out, archive.Project{Path: r.ProjectPath, Name: r.ProjectName, Sessions: 1, LastUsed: r.UpdatedAt})
+	}
+	return out, nil
+}
+
+func (f *fakeStore) Stats(now time.Time, weeks int) (archive.Stats, error) {
+	return archive.Stats{Sessions: len(f.rows), Agents: []archive.Count{{Name: "claude", Sessions: 2}},
+		Projects: []archive.Count{{Name: "Bot", Sessions: 1}}, Weeks: []archive.Week{{Start: now, Sessions: 3}}}, nil
 }
 
 func (f *fakeStore) Path() string { return `D:\Tools\Athar\athar-data\archive.db` }
@@ -338,6 +405,8 @@ func (h *harness) key(s string) {
 		k.Code = tea.KeyF2
 	case "ctrl+t":
 		k.Code, k.Mod = 't', tea.ModCtrl
+	case "ctrl+p":
+		k.Code, k.Mod = 'p', tea.ModCtrl
 	case "ctrl+down":
 		k.Code, k.Mod = tea.KeyDown, tea.ModCtrl
 	case "ctrl+up":
@@ -497,7 +566,7 @@ func TestResumeFromMenu(t *testing.T) {
 	if h.u.menu == nil {
 		t.Fatal("Enter did not open the menu")
 	}
-	if got := menuKeys(h.u.menu.entries); got != "R!OCD" {
+	if got := menuKeys(h.u.menu.entries); got != "R!OCDPT" {
 		t.Fatalf("menu keys = %q", got)
 	}
 	syncsBefore := h.c.syncs
@@ -585,7 +654,7 @@ func TestReadCopyFolderGUI(t *testing.T) {
 		t.Fatalf("selected = %+v", r)
 	}
 	h.key("enter")
-	if got := menuKeys(h.u.menu.entries); got != "ROCD" {
+	if got := menuKeys(h.u.menu.entries); got != "ROCDPT" {
 		t.Fatalf("GUI menu keys = %q", got)
 	}
 	h.key("r")
@@ -606,7 +675,7 @@ func TestOtherMachineIsReadOnly(t *testing.T) {
 		t.Errorf("read-only notes missing:\n%s", v)
 	}
 	h.key("enter")
-	if got := menuKeys(h.u.menu.entries); got != "OC" {
+	if got := menuKeys(h.u.menu.entries); got != "OCPT" {
 		t.Errorf("menu for another machine = %q, want OC", got)
 	}
 }

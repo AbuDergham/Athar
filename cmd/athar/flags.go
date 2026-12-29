@@ -14,6 +14,8 @@ type options struct {
 	rescan        bool   // --rescan: ignore stored fingerprints
 	noUpdateCheck bool   // --no-update-check
 	version       bool   // --version
+	mcp           bool   // --mcp: the history server for agents
+	allProjects   bool   // --all-projects, with --mcp
 }
 
 const usage = `Usage: athar [options]
@@ -23,6 +25,9 @@ Athar finds, reads and resumes your past conversations with AI agents.
 Options:
   --sync              sync once without the UI and exit (0 = ok, 1 = errors;
                       errors are appended to athar-data\last-sync.txt)
+  --mcp               let an AI agent search this archive (a read-only MCP server on
+                      standard input and output): sessions of the current folder's
+                      project only, or of every project with --all-projects
   --rescan            re-read every source, not only the changed ones
   --data-dir <path>   keep the archive in <path> instead of athar-data next to athar.exe
   --no-update-check   never contact GitHub
@@ -41,6 +46,8 @@ func parseFlags(args []string, w io.Writer) (options, error) {
 	fs.BoolVar(&o.rescan, "rescan", false, "")
 	fs.BoolVar(&o.noUpdateCheck, "no-update-check", false, "")
 	fs.BoolVar(&o.version, "version", false, "")
+	fs.BoolVar(&o.mcp, "mcp", false, "")
+	fs.BoolVar(&o.allProjects, "all-projects", false, "")
 	if err := fs.Parse(args); err != nil {
 		return options{}, err
 	}
@@ -56,6 +63,12 @@ func parseFlags(args []string, w io.Writer) (options, error) {
 	fs.Visit(func(f *flag.Flag) { dataDirSet = dataDirSet || f.Name == "data-dir" })
 	if dataDirSet && o.dataDir == "" {
 		return fail("--data-dir needs a folder")
+	}
+	if o.allProjects && !o.mcp {
+		return fail("--all-projects only works with --mcp")
+	}
+	if o.mcp && (o.sync || o.rescan) {
+		return fail("--mcp only reads: it cannot be used with --sync or --rescan")
 	}
 	return o, nil
 }

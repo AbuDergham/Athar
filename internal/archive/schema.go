@@ -110,6 +110,41 @@ CREATE VIRTUAL TABLE fts_title USING fts5(
 // migrations[v] upgrades schema v to v+1. Open takes a backup before running any.
 var migrations = map[int]string{}
 
+// marksTable holds the user's pins and tags. It is keyed by the agent's own
+// id, not by sessions.id, so a session Athar rebuilt can get them before it is
+// synced.
+//
+// It was added in v1.6 without raising schemaVersion, on purpose: older
+// versions do not know the table and leave it alone, so people can go back to
+// them with the same archive. Raise schemaVersion only for a change that an
+// older version would misread or damage.
+const marksTable = `
+CREATE TABLE IF NOT EXISTS session_marks (
+	agent     TEXT    NOT NULL,
+	native_id TEXT    NOT NULL,
+	pinned_at INTEGER NOT NULL DEFAULT 0,  -- 0 = not pinned
+	tags      TEXT    NOT NULL DEFAULT '', -- "work deploy"
+	norm_tags TEXT    NOT NULL DEFAULT '', -- " work deploy ", normalized, for the filter
+	PRIMARY KEY (agent, native_id)
+) WITHOUT ROWID`
+
+func (d *DB) hasMarks() (bool, error) {
+	var n int
+	err := d.db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'session_marks'`).Scan(&n)
+	return n > 0, err
+}
+
+// addMarks creates marksTable in an archive that lacks it.
+func (d *DB) addMarks() error {
+	if ok, err := d.hasMarks(); ok || err != nil {
+		return err
+	}
+	return d.inTx(func(tx *sql.Tx) error {
+		_, err := tx.Exec(marksTable)
+		return err
+	})
+}
+
 // migrate brings the schema to schemaVersion, creating it in a database
 // without any table (a new or empty file). It refuses databases that are not
 // Athar archives and archives written by a newer Athar.

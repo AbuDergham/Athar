@@ -53,11 +53,17 @@ install -m 755 ~/Downloads/athar_*_linux_amd64 ~/.local/bin/athar
 athar
 ```
 
-The archive is kept in `~/.local/share/athar`. Updates work as on Windows (`F2`, then `U`), as long as Athar may write to its own folder.
+The archive is kept in `~/.local/share/athar`. Keep Athar in a folder you can write to (not `/usr/local/bin`), so that it can [update itself](#updates).
 
 - **Terminal:** sessions open in the terminal you run Athar in when it can tell, else `$TERMINAL`, else the system default. Supported: GNOME Terminal, Konsole, Xfce Terminal, kitty, WezTerm, Alacritty, foot, QTerminal, LXTerminal, Terminator, urxvt and xterm.
 - **Copy (`C`)** needs `wl-clipboard` on Wayland, or `xclip` or `xsel` on X11.
 - **Arabic** is shown right for your terminal automatically. If it ever looks reversed, set `arabic = "shaped"` or `"raw"` under `[display]` in `athar.toml`.
+
+### Updates
+
+Athar looks for a new version once a day and shows it at the bottom of the screen. It never installs one by itself: press `F2`, then `U` to see what's new, then `I` to install it. When there is no update, `F2` says so, and `U` checks again at once.
+
+A copy built from source reports the version `dev` and cannot update itself; install a release instead.
 
 ## Use
 
@@ -69,8 +75,10 @@ The archive is kept in `~/.local/share/athar`. Updates work as on Windows (`F2`,
 | `Enter` | actions for the selected session |
 | `Shift+Enter` | resume the selected session **without permission prompts** right away, without opening the menu (e.g. `--dangerously-skip-permissions`) |
 | `Tab` | filter by agent |
+| `Ctrl+P` | filter by project: type part of its name, then `Enter` |
 | `Ctrl+T` | filter by time (today, 7 days, 30 days, 12 months) |
-| `F2` | sources, archive, updates and help |
+| `#tag` | in the search box: only the sessions with that tag |
+| `F2` | sources, archive, updates and help; `T` there shows your usage, `S` turns the daily sync on or off |
 | `Esc` | clear the search, or quit |
 
 Actions (`Enter`), which also work with the Arabic keyboard layout:
@@ -85,20 +93,38 @@ Actions (`Enter`), which also work with the Arabic keyboard layout:
 | `D` (ي) | open the project folder |
 | `B` | **bring a deleted Claude Code session back**: Athar rebuilds it from its archive as a new Claude session and resumes it, so Claude remembers the whole conversation (shown for Claude sessions the agent no longer has) |
 | `N` (ى) | **continue in a new session**: starts Claude Code, Codex or Gemini CLI in the project folder with the old conversation to read (shown when a session can't be resumed) |
+| `A` (ش) | **continue with another agent**: the same, with another of these agents that is installed |
+| `E` (ث) | save the conversation as a Markdown file in your Downloads folder |
+| `P` (ح) | pin the session to the top of the list, or unpin it |
+| `T` (ف) | add or remove tags |
 
 `B` is the only time Athar writes into an agent's folder, and only when you press it: it adds one new file, never changes an existing one, and checks the file reads back correctly before opening it. Tool outputs come back cut to their first 2 KB; the model's hidden reasoning is not kept.
 
+`E` replaces passwords and keys it recognizes with `[hidden]`. It cannot recognize every secret, so read the file before you share it.
+
+### Let your agents search your history
+
+Athar can answer an agent's questions about your earlier conversations ("how did we fix the deploy last month?"). It is off until you add it to an agent. Use the full path of your Athar:
+
+```sh
+claude mcp add --scope user athar -- "D:\Tools\Athar\athar.exe" --mcp
+codex mcp add athar -- "D:\Tools\Athar\athar.exe" --mcp
+```
+
+- **Only the current project.** The agent sees the sessions of the project folder it was started in. Add `--all-projects` after `--mcp` to let it search everything.
+- **What it finds goes to the agent's provider,** like anything else the agent reads. Passwords and keys that Athar recognizes are hidden first.
+- It only reads the archive, and opens no network port. It sees what the last sync saved.
+
 ### Keep the archive fresh
 
-Athar syncs while it is open, quietly (low disk priority; it pauses after an hour without use). To also archive sessions when you don't open it for a while (agents delete old sessions after 30 days), schedule a daily headless sync:
+Athar syncs while it is open, quietly (low disk priority; it pauses after an hour without use). To also archive sessions when you don't open it for a while (agents delete old sessions after 30 days), press `F2`, then `S`: Athar then also syncs every day at 12:00, or as soon as the computer is on after that. `S` again turns it off.
 
-```bat
-schtasks /Create /SC DAILY /ST 12:00 /TN "Athar sync" /TR "\"D:\Tools\Athar\athar.exe\" --sync"
-```
+It is a task named "Athar sync" in the Windows Task Scheduler (a window opens for a moment while it runs), or a systemd timer of your user on Linux (`athar-sync.timer`, which runs while you are logged in).
 
 ### Options
 
 - `athar --sync` — sync once without the UI (for the scheduled task)
+- `athar --mcp` — let an agent search this project's history; with `--all-projects`, all of it
 - `athar --rescan` — re-read every source
 - `athar --data-dir <path>` — keep the archive somewhere else
 - `athar --no-update-check` — never contact GitHub
@@ -163,3 +189,5 @@ MIT © AbuDergham
 **التشغيل:** نزّل `athar.exe` من [Releases](https://github.com/AbuDergham/Athar/releases/latest)، حطّه بمجلد إلك (مثلاً `D:\Tools\Athar`)، ودبل كليك. أول مرة بياخد دقيقة أو ثنتين ليقرأ السجل، وبعدها بيفتح فوراً.
 
 **الأزرار:** اكتب لتبحث · `Shift+Enter` بيكمّل الجلسة فوراً بدون أسئلة إذن (dangerously) · `Enter` للخيارات: `R`/ق كمّل الجلسة بتاب جديد · `O`/خ اقرأها بالمتصفح (العربي مرتب) · `C`/ؤ انسخ الأمر · `D`/ي افتح المجلد · `Tab` اختار الوكيل · `Ctrl+T` الفترة · `F2` المصادر والمساعدة. · `B` بيرجّع جلسة Claude محذوفة وبيكمّلها، و `N` بيفتح جلسة جديدة بتقرأ المحادثة القديمة.
+
+**كمان:** `A`/ش كمّل المحادثة مع وكيل تاني · `E`/ث احفظها ملف Markdown (كلمات السر والمفاتيح المعروفة بتنخفى، بس اقرأ الملف قبل ما تشاركه) · `P`/ح ثبّتها فوق · `T`/ف حطلها وسوم، ودوّر عليها بـ `#وسم` · `Ctrl+P` اختار المشروع · `F2` وبعدها `S`/س للمزامنة اليومية و `T`/ف لإحصائيات استخدامك.

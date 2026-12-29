@@ -3,6 +3,7 @@ package archive
 import (
 	"database/sql"
 	"math/bits"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -22,6 +23,9 @@ type Filter struct {
 	Query string
 	Agent string    // "" = all
 	Since time.Time // zero = any time
+
+	Project string   // project folder, "" = all
+	Tags    []string // every one of them
 }
 
 // Row is one line of the result list.
@@ -41,6 +45,8 @@ type Row struct {
 	UpdatedAt    time.Time
 	MessageCount int
 	Missing      bool // source deleted by the agent (archive-only)
+	Pinned       bool
+	Tags         []string
 
 	Snippet      string // around the best hit, from ORIGINAL text; "" for timeline
 	HitSeq       int    // seq of the best-matching message, -1 if none
@@ -55,8 +61,8 @@ type Row struct {
 // names; terms under 3 characters only match titles and project names
 // (a substring test on sessions.norm_title).
 // Sessions that match every term come first, then sessions that match fewer
-// terms (the TUI's "Partial matches" groups); within each group the newest
-// session (last activity) is on top. The hit message is the one that matches
+// terms (the TUI's "Partial matches" groups); within each group pinned
+// sessions come first, then the newest (last activity). The hit message is the one that matches
 // the most terms (ties: best bm25, see bm25MaxShare, then first); the snippet is cut around it by search.Snippet from the original
 // text. The ranking of the last query is cached, so the next pages of a
 // query cost only the rows of the page; any write to the archive
@@ -85,44 +91,73 @@ func (d *DB) Search(f Filter, limit, offset int) ([]Row, error) {
 }
 
 // sessionCols are the sessions columns scanned by scanRow, in order.
-const sessionCols = `id, agent, native_id, title, project_name, project_path, cwd, root, machine,
-	coverage, origin, started_at, updated_at, message_count, source_missing_at`
+const sessionCols = `s.id, s.agent, s.native_id, s.title, s.project_name, s.project_path, s.cwd, s.root, s.machine,
+	s.coverage, s.origin, s.started_at, s.updated_at, s.message_count, s.source_missing_at,
+	coalesce(k.pinned_at, 0), coalesce(k.tags, '')`
+
+// sessionFrom is the sessions with the user's marks (k).
+const sessionFrom = `sessions s LEFT JOIN session_marks k ON k.agent = s.agent AND k.native_id = s.native_id`
 
 func scanRow(sc interface{ Scan(...any) error }) (Row, error) {
 	var r Row
-	var started, updated int64
+	var started, updated, pinned int64
+	var tags string
 	var missing sql.NullInt64
 	err := sc.Scan(&r.SessionID, &r.Agent, &r.NativeID, &r.Title, &r.ProjectName, &r.ProjectPath, &r.Cwd,
-		&r.Root, &r.Machine, &r.Coverage, &r.Origin, &started, &updated, &r.MessageCount, &missing)
+		&r.Root, &r.Machine, &r.Coverage, &r.Origin, &started, &updated, &r.MessageCount, &missing, &pinned, &tags)
+	r.Pinned = pinned != 0
+	if tags != "" {
+		r.Tags = strings.Fields(tags)
+	}
 	r.StartedAt, r.UpdatedAt, r.Missing, r.HitSeq = fromNanos(started), fromNanos(updated), missing.Valid, -1
 	return r, err
 }
 
-// filterSQL returns the WHERE conditions of the Agent and Since filters on
-// table alias s (each prefixed by " AND ") and their arguments.
-func filterSQL(f Filter, s string) (string, []any) {
+// filterSQL returns the WHERE conditions of the filters on sessionFrom (each
+// prefixed by " AND ") and their arguments.
+func (d *DB) filterSQL(f Filter) (string, []any, error) {
 	var cond string
 	var args []any
 	if f.Agent != "" {
-		cond += " AND " + s + ".agent = ?"
+		cond += " AND s.agent = ?"
 		args = append(args, f.Agent)
 	}
 	if !f.Since.IsZero() {
-		cond += " AND " + s + ".updated_at >= ?"
+		cond += " AND s.updated_at >= ?"
 		args = append(args, f.Since.UnixNano())
 	}
-	return cond, args
+	if f.Project != "" {
+		paths, err := d.projectPaths(f.Project)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(paths) == 0 {
+			return " AND 0", nil, nil
+		}
+		cond += " AND s.project_path IN (?" + strings.Repeat(", ?", len(paths)-1) + ")"
+		for _, p := range paths {
+			args = append(args, p)
+		}
+	}
+	for _, t := range f.Tags {
+		cond += " AND instr(k.norm_tags, ?) > 0"
+		args = append(args, tagIndex([]string{t}))
+	}
+	return cond, args, nil
 }
 
-// timeline lists sessions newest first (spec §2.2).
+// timeline lists pinned sessions, then the others, newest first (spec §2.2).
 func (d *DB) timeline(f Filter, limit, offset int) ([]Row, error) {
-	cond, args := filterSQL(f, "s")
+	cond, args, err := d.filterSQL(f)
+	if err != nil {
+		return nil, err
+	}
 	if limit < 1 {
 		limit = -1
 	}
 	args = append(args, limit, max(offset, 0))
-	rows, err := d.db.Query(`SELECT `+sessionCols+` FROM sessions s WHERE 1`+cond+
-		` ORDER BY s.updated_at DESC, s.id DESC LIMIT ? OFFSET ?`, args...)
+	rows, err := d.db.Query(`SELECT `+sessionCols+` FROM `+sessionFrom+` WHERE 1`+cond+
+		` ORDER BY coalesce(k.pinned_at, 0) > 0 DESC, s.updated_at DESC, s.id DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +177,7 @@ func (d *DB) timeline(f Filter, limit, offset int) ([]Row, error) {
 type sessionHit struct {
 	id        int64
 	updated   int64
+	pinned    bool
 	mask      uint64  // terms matched anywhere
 	titleMask uint64  // terms matched in the title or project name
 	score     float64 // sum over terms of the best message bm25 (lower is better)
@@ -166,7 +202,8 @@ func (d *DB) invalidate() {
 }
 
 func sameFilter(a, b Filter) bool {
-	return a.Query == b.Query && a.Agent == b.Agent && a.Since.Equal(b.Since)
+	return a.Query == b.Query && a.Agent == b.Agent && a.Since.Equal(b.Since) &&
+		a.Project == b.Project && slices.Equal(a.Tags, b.Tags)
 }
 
 // ftsString quotes a term as an FTS5 string: a phrase of its trigrams,
@@ -201,6 +238,11 @@ func (d *DB) rank(f Filter, terms []search.Term) ([]sessionHit, error) {
 	if !f.Since.IsZero() {
 		since = f.Since.UnixNano()
 	}
+	project := projectKey(f.Project)
+	var tags []string
+	for _, t := range f.Tags {
+		tags = append(tags, tagIndex([]string{t}))
+	}
 	sessions := map[int64]*sessionHit{}
 	// get returns the hit of a session that passes the filters, or nil.
 	get := func(id int64) *sessionHit {
@@ -211,7 +253,15 @@ func (d *DB) rank(f Filter, terms []search.Term) ([]sessionHit, error) {
 		if !ok || (f.Agent != "" && m.agent != f.Agent) || m.updated < since {
 			return nil // filtered out (or written after metas was read)
 		}
-		h := &sessionHit{id: id, updated: m.updated, hitSeq: -1}
+		if project != "" && projectKey(m.project) != project {
+			return nil
+		}
+		for _, t := range tags {
+			if !strings.Contains(m.tags, t) {
+				return nil
+			}
+		}
+		h := &sessionHit{id: id, updated: m.updated, pinned: m.pinned, hitSeq: -1}
 		sessions[id] = h
 		return h
 	}
@@ -292,6 +342,9 @@ func (d *DB) rank(f Filter, terms []search.Term) ([]sessionHit, error) {
 		if x, y := bits.OnesCount64(a.mask), bits.OnesCount64(b.mask); x != y {
 			return x > y // all words first, then partial matches
 		}
+		if a.pinned != b.pinned {
+			return a.pinned
+		}
 		if a.updated != b.updated { // newest on top (owner's choice, v1.2)
 			return a.updated > b.updated
 		}
@@ -352,9 +405,12 @@ type sessionMeta struct {
 	agent    string
 	updated  int64
 	messages int
+	project  string // project_path
+	pinned   bool
+	tags     string // norm_tags
 }
 
-// sessionMetas returns the agent and updated_at of every session, cached
+// sessionMetas returns the sessionMeta of every session, cached
 // until the next write.
 func (d *DB) sessionMetas() (map[int64]sessionMeta, error) {
 	d.cacheMu.Lock()
@@ -364,10 +420,11 @@ func (d *DB) sessionMetas() (map[int64]sessionMeta, error) {
 		return m, nil
 	}
 	m = map[int64]sessionMeta{}
-	err := d.each(`SELECT id, agent, updated_at, message_count FROM sessions`, nil, func(rows *sql.Rows) error {
+	err := d.each(`SELECT s.id, s.agent, s.updated_at, s.message_count, s.project_path,
+		coalesce(k.pinned_at, 0) > 0, coalesce(k.norm_tags, '') FROM `+sessionFrom, nil, func(rows *sql.Rows) error {
 		var id int64
 		var sm sessionMeta
-		err := rows.Scan(&id, &sm.agent, &sm.updated, &sm.messages)
+		err := rows.Scan(&id, &sm.agent, &sm.updated, &sm.messages, &sm.project, &sm.pinned, &sm.tags)
 		m[id] = sm
 		return err
 	})
@@ -427,7 +484,7 @@ func (d *DB) pageRows(page []sessionHit, terms []search.Term) ([]Row, error) {
 		}
 	}
 	byID := make(map[int64]Row, len(page))
-	err := d.byIDs(`SELECT `+sessionCols+` FROM sessions WHERE id`, ids, func(rows *sql.Rows) error {
+	err := d.byIDs(`SELECT `+sessionCols+` FROM `+sessionFrom+` WHERE s.id`, ids, func(rows *sql.Rows) error {
 		r, err := scanRow(rows)
 		byID[r.SessionID] = r
 		return err

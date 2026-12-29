@@ -16,6 +16,7 @@ import (
 // terminal that draws them wider cannot shift the columns.
 const (
 	markLive    = "●" // open in another window (§6.5)
+	markPinned  = "★"
 	markMissing = "🗄" // archive-only: the agent deleted its copy
 )
 
@@ -40,7 +41,21 @@ func (e entry) height() int {
 func buildEntries(rows []archive.Row, timeline bool, now time.Time, more bool) []entry {
 	es := make([]entry, 0, len(rows)+8)
 	if timeline {
-		for i := 0; i < len(rows); {
+		pinned := 0
+		for pinned < len(rows) && rows[pinned].Pinned {
+			pinned++
+		}
+		if pinned > 0 {
+			count := fmt.Sprint(pinned)
+			if more && pinned == len(rows) {
+				count += "+"
+			}
+			es = append(es, entry{header: "Pinned · " + count, row: -1})
+			for k := 0; k < pinned; k++ {
+				es = append(es, entry{row: k})
+			}
+		}
+		for i := pinned; i < len(rows); {
 			day := dayStart(now, rows[i].UpdatedAt)
 			j := i
 			for j < len(rows) && dayStart(now, rows[j].UpdatedAt).Equal(day) {
@@ -93,11 +108,21 @@ func rowLines(r archive.Row, v rowView, width int) (string, string) {
 	head := agent + " " + strings.Repeat(" ", max(0, 3-len(age))) + age + "  "
 
 	markers := ""
+	if r.Pinned {
+		markers += " " + markPinned
+	}
 	if v.live {
 		markers += " " + markLive
 	}
 	if r.Missing {
 		markers += " " + markMissing
+	}
+	if len(r.Tags) > 0 {
+		// the project name keeps up to half of the line
+		name := min(cellWidth(r.ProjectName), max(4, (width-cellWidth(head))/2))
+		if room := width - cellWidth(head) - cellWidth(markers) - name - 1; room >= 4 {
+			markers += " " + displayLine(hashTags(r.Tags), room, v.mode)
+		}
 	}
 	project := r.ProjectName
 	if project == "" {
