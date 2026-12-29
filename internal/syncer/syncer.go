@@ -37,6 +37,9 @@ type Options struct {
 	Machine string // machine id (MachineGuid); "" = MachineID()
 	Rescan  bool   // ignore stored fingerprints
 	LockDir string // folder for sync.lock (athar-data); "" = the archive's folder
+	// Pacer spaces out re-reads of slow, always-changing sources across Runs
+	// (see Pacer); nil = read every changed source. Ignored with Rescan.
+	Pacer *Pacer
 }
 
 // Progress is reported once when the sources are listed (Done = 0, no
@@ -51,13 +54,16 @@ type Progress struct {
 // Report summarizes a run.
 type Report struct {
 	// Sources is the number of distinct sources listed. Each ends up in
-	// Read, Unchanged, Failed or RetryLater, except a source its agent
+	// Read, Unchanged, Failed, RetryLater or Deferred, except a source its agent
 	// deleted while the sync ran (it is simply gone). Failed also counts
 	// adapters that could not list their sources.
 	Sources, Read, Unchanged, Failed int
 	// RetryLater counts sources still being written (adapters.ErrRetryLater):
 	// seen but not read, no error recorded, read again on the next sync.
-	RetryLater   int
+	RetryLater int
+	// Deferred counts changed sources the Pacer held back: slow to read and
+	// read recently, so they are read again on a later sync.
+	Deferred     int
 	NewlyMissing int
 	// NewSessions and UpdatedSessions count archive sessions inserted and
 	// changed by the sources that were read.
@@ -134,6 +140,9 @@ func Run(ctx context.Context, db *archive.DB, list []adapters.Adapter, env adapt
 
 	r := &runner{ctx: ctx, db: db, env: env, rescan: opts.Rescan, machine: machine,
 		progress: progress, seen: map[string]bool{}}
+	if !opts.Rescan {
+		r.pacer = opts.Pacer
+	}
 	groups := r.list(list)
 	r.report(Progress{Total: r.total})
 	for _, g := range groups {
@@ -170,6 +179,7 @@ type runner struct {
 	db       *archive.DB
 	env      adapters.Env
 	rescan   bool
+	pacer    *Pacer // nil = no pacing
 	machine  string
 	progress func(Progress)
 
@@ -267,6 +277,7 @@ loop:
 		go func(src adapters.Source) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			defer lowPriority()() // reading never slows other programs' disk use
 			r.record(g, src, r.source(g, src))
 		}(src)
 	}

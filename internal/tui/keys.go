@@ -9,12 +9,14 @@ import (
 type menuItemID int
 
 const (
-	itemResume menuItemID = iota // R: resume in a new tab / open in the app
-	itemFork                     // F: resume as a new session id
-	itemSkip                     // !: resume without permission prompts
-	itemRead                     // O: read in the browser
-	itemCopy                     // C: copy the command
-	itemFolder                   // D: open the project folder
+	itemResume  menuItemID = iota // R: resume in a new tab / open in the app
+	itemFork                      // F: resume as a new session id
+	itemSkip                      // !: resume without permission prompts
+	itemRead                      // O: read in the browser
+	itemCopy                      // C: copy the command
+	itemFolder                    // D: open the project folder
+	itemRestore                   // B: bring a deleted Claude session back (rebuilt transcript)
+	itemNew                       // N: continue in a new session that reads the old conversation
 )
 
 // arabic101 maps a Latin letter key to the character the same physical key
@@ -44,7 +46,7 @@ func itemForKey(text string) (menuItemID, bool) {
 	for _, k := range []struct {
 		latin rune
 		id    menuItemID
-	}{{'r', itemResume}, {'f', itemFork}, {'o', itemRead}, {'c', itemCopy}, {'d', itemFolder}} {
+	}{{'r', itemResume}, {'f', itemFork}, {'o', itemRead}, {'c', itemCopy}, {'d', itemFolder}, {'b', itemRestore}, {'n', itemNew}} {
 		if isLetterKey(text, k.latin) {
 			return k.id, true
 		}

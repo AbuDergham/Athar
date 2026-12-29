@@ -79,6 +79,7 @@ func (adapter) Version() int { return 1 }
 func (adapter) Caps() adapters.Caps {
 	return adapters.Caps{
 		Resume:            []string{"gemini", "--resume", "{id}"},
+		NewSession:        []string{"gemini", "-i", "{prompt}"},
 		ProgramCandidates: []string{`%APPDATA%\npm\gemini.cmd`},
 		SkipPermissions:   []string{"--yolo"},
 		RootEnv:           rootEnv,
