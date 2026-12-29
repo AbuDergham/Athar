@@ -74,8 +74,13 @@ func (u *ui) keySources(msg tea.KeyPressMsg) tea.Cmd {
 		if isLetterKey(msg.Text, 's') {
 			return u.toggleDaily()
 		}
-		if isLetterKey(msg.Text, 'u') && u.release != nil {
-			u.screen, u.notesTop = screenNotes, 0
+		if isLetterKey(msg.Text, 'u') {
+			switch {
+			case u.release != nil:
+				u.screen, u.notesTop, u.installErr = screenNotes, 0, nil
+			case u.updatesEnabled() && !u.checking:
+				return u.updateCheckCmd()
+			}
 		}
 	}
 	return nil
@@ -154,10 +159,32 @@ func (d *sourcesData) dailyText() (text string, warn bool) {
 }
 
 func (u *ui) updateKeyHint() string {
-	if u.release == nil {
-		return ""
+	switch {
+	case u.release != nil:
+		return "  " + keyHelp("U", "what's new")
+	case u.updatesEnabled():
+		return "  " + keyHelp("U", "check for updates")
 	}
-	return "  " + keyHelp("U", "what's new")
+	return ""
+}
+
+// updateText says on the Sources & help screen where updates stand, when
+// there is none to install. Silence looks like a broken updater.
+func (u *ui) updateText() (text string, warn bool) {
+	v := u.app.Version
+	switch {
+	case v == "" || v == "dev":
+		return "Updates: this Athar was built from source, so it cannot update itself. Get a release from https://github.com/" + update.Repo + "/releases", true
+	case !u.updatesEnabled():
+		return "Updates: Athar does not look for updates (turned off with --no-update-check or athar.toml)", false
+	case u.checking:
+		return "Updates: checking…", false
+	case u.checkErr != nil:
+		return "Updates: the check failed: " + u.checkErr.Error() + " — press U to try again", true
+	case u.checkedAt.IsZero():
+		return "Updates: not checked yet — press U to check", false
+	}
+	return "Updates: " + v + " is the newest version (checked " + agoWords(u.svc.now(), u.checkedAt) + ") — press U to check again", false
 }
 
 // scrollPage renders a titled, scrollable page with a key line at the bottom.
@@ -179,6 +206,7 @@ func (u *ui) sourcesView() sourcesView {
 		release: u.release, mode: u.mode, modeNote: u.modeNote, err: u.srcErr,
 		hostname: u.app.Hostname, machine: u.app.Machine,
 	}
+	v.update, v.updateWarn = u.updateText()
 	if u.src != nil {
 		v.data = *u.src
 	}
@@ -196,6 +224,9 @@ type sourcesView struct {
 	modeNote string
 	hostname string
 	machine  string
+
+	update     string // where updates stand when release is nil
+	updateWarn bool
 }
 
 // sourcesLines renders the Sources & help screen body:
@@ -366,6 +397,10 @@ func sourcesLines(v sourcesView, width int) []string {
 	}
 	if v.release != nil {
 		para(" ", "   ", "Update "+v.release.Version+" available — press U for what's new", styleWarn.Render)
+	} else if v.updateWarn {
+		para(" ", "   ", v.update, styleWarn.Render)
+	} else if v.update != "" {
+		para(" ", "   ", v.update, nil)
 	}
 	para(" ", "   ", "Arabic display: "+v.modeNote, nil)
 	add("")
@@ -467,6 +502,12 @@ func (u *ui) viewNotes() string {
 		notes = "(no release notes)"
 	}
 	body := []string{""}
+	if u.installErr != nil { // in full: the status line would cut it
+		for _, l := range displayLines("Update failed: "+u.installErr.Error(), max(1, u.width-2), u.mode, false) {
+			body = append(body, styleErr.Render(" "+l))
+		}
+		body = append(body, "")
+	}
 	for _, l := range displayLines(notes, max(1, u.width-2), u.mode, false) {
 		body = append(body, " "+l)
 	}
@@ -477,8 +518,8 @@ func (u *ui) viewNotes() string {
 	switch {
 	case u.installing:
 		keys = styleDim.Render("Installing " + r.Version + "…")
-	case u.status != "" && u.statusErr:
-		keys = styleErr.Render(displayText(u.status, u.mode)) + "  " + keyHelp("Esc", "back")
+	case u.installErr != nil:
+		keys = keyHelp("I", "try again", "↑↓", "scroll", "Esc", "back")
 	}
 	return u.scrollPage(" Athar "+r.Version+" — what's new", body, &u.notesTop, keys)
 }

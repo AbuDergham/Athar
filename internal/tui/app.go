@@ -120,6 +120,10 @@ type ui struct {
 	updateDue  bool
 	release    *update.Release
 	installing bool
+	checking   bool      // an update check is running
+	checkedAt  time.Time // the last check that got an answer
+	checkErr   error     // why the last check in this window failed
+	installErr error
 
 	status    string
 	statusErr bool
@@ -207,6 +211,9 @@ func (u *ui) loadStartupMeta() {
 		return
 	}
 	u.updateDue = true
+	if v, err := u.st.Meta(metaUpdateCheck); err == nil {
+		u.checkedAt, _ = time.Parse(time.RFC3339, v)
+	}
 	if v, err := u.st.Meta(metaUpdateCheck); err == nil && v != "" {
 		if t, err := time.Parse(time.RFC3339, v); err == nil && now.Sub(t) < updateEvery && !t.After(now) {
 			u.updateDue = false
@@ -384,8 +391,12 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return u, tea.Batch(cmds...)
 
 	case updateMsg:
-		if msg.err == nil && msg.rel != nil {
-			u.release = msg.rel
+		u.checking, u.checkErr = false, msg.err
+		if msg.err == nil {
+			u.checkedAt = u.svc.now()
+			if msg.rel != nil {
+				u.release = msg.rel
+			}
 		}
 		return u, nil
 
@@ -413,7 +424,7 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return u, nil // View drops statuses older than statusFor
 
 	case installMsg:
-		u.installing = false
+		u.installing, u.installErr = false, msg.err
 		if msg.err != nil {
 			return u, u.setStatus("Update failed: "+msg.err.Error(), true)
 		}
@@ -889,6 +900,7 @@ func (u *ui) onSyncDone(m syncDoneMsg) tea.Cmd {
 // ---- update check ----
 
 func (u *ui) updateCheckCmd() tea.Cmd {
+	u.checking = true
 	check, st, ctx, version, now := u.svc.checkUpdate, u.st, u.ctx, u.app.Version, u.svc.now
 	return func() tea.Msg {
 		c, cancel := context.WithTimeout(ctx, 15*time.Second)

@@ -104,8 +104,8 @@ const githubJSON = "application/vnd.github+json"
 // current; nil when up to date. Timeout 5 s; errors are for logging only.
 //
 // Development builds (current not of the form vMAJOR.MINOR.PATCH, e.g. "dev")
-// never check and make no request. Pre-release suffixes are ignored when
-// comparing, and a latest release that is a draft, flagged pre-release or
+// never check and make no request. Suffixes are ignored when comparing (but
+// see newerThan), and a latest release that is a draft, flagged pre-release or
 // tagged with a pre-release suffix is never offered. A repository without
 // releases (HTTP 404) counts as up to date.
 func Check(ctx context.Context, current string) (*Release, error) {
@@ -362,7 +362,8 @@ func Newer(v, current string) bool {
 	return ok && ok2 && a.newerThan(b)
 }
 
-// newerThan compares MAJOR.MINOR.PATCH only; pre-release suffixes are ignored.
+// newerThan compares MAJOR.MINOR.PATCH. Suffixes are ignored, except that a
+// release is newer than its own test versions (v1.6.0 after v1.6.0-rc.1).
 func (v version) newerThan(o version) bool {
 	if v.major != o.major {
 		return v.major > o.major
@@ -370,5 +371,8 @@ func (v version) newerThan(o version) bool {
 	if v.minor != o.minor {
 		return v.minor > o.minor
 	}
-	return v.patch > o.patch
+	if v.patch != o.patch {
+		return v.patch > o.patch
+	}
+	return v.pre == "" && strings.HasPrefix(o.pre, "rc")
 }
