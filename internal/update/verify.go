@@ -5,9 +5,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"aead.dev/minisign"
@@ -66,7 +69,10 @@ func downloadVerified(ctx context.Context, rawURL, userAgent, dst string, want [
 
 	f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
 	if err != nil {
-		return fmt.Errorf("update: cannot write next to athar.exe: %w", err)
+		if errors.Is(err, fs.ErrPermission) {
+			return fmt.Errorf("update: Athar may not write to its own folder %s; move it to a folder you own, or install the update by hand", filepath.Dir(dst))
+		}
+		return fmt.Errorf("update: cannot write next to athar: %w", err)
 	}
 	h := sha256.New()
 	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, maxAsset+1))

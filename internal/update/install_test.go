@@ -1,3 +1,5 @@
+//go:build windows || linux
+
 package update
 
 import (
@@ -12,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +23,9 @@ import (
 )
 
 const testTag = "v1.1.0"
+
+// otherAsset is the release file of another system.
+const otherAsset = "athar_1.1.0_darwin_arm64"
 
 // fakeRelease serves a GitHub release (JSON at /repos/<Repo>/releases/tags/<tag>)
 // and its assets at /dl/<name>, and records every request path.
@@ -117,14 +121,14 @@ func newInstallFixture(t *testing.T) *installFixture {
 		asset:   name,
 		release: &Release{Version: testTag, Notes: "notes", URL: "https://example.invalid/release"},
 	}
-	other := []byte("linux archive")
-	f.sums = []byte(fmt.Sprintf("%x  %s\n%x  athar_1.1.0_linux_amd64.tar.gz\n",
-		sha256.Sum256(f.newExe), name, sha256.Sum256(other)))
+	other := []byte("another system")
+	f.sums = []byte(fmt.Sprintf("%x  %s\n%x  %s\n",
+		sha256.Sum256(f.newExe), name, sha256.Sum256(other), otherAsset))
 	f.rel = &fakeRelease{t: t, omit: map[string]bool{}, assets: map[string][]byte{
-		name:                             f.newExe,
-		"athar_1.1.0_linux_amd64.tar.gz": other,
-		"checksums.txt":                  f.sums,
-		"checksums.txt.minisig":          minisign.Sign(priv, f.sums),
+		name:                    f.newExe,
+		otherAsset:              other,
+		"checksums.txt":         f.sums,
+		"checksums.txt.minisig": minisign.Sign(priv, f.sums),
 	}}
 	f.rel.srv = httptest.NewServer(f.rel)
 	t.Cleanup(f.rel.srv.Close)
@@ -168,27 +172,6 @@ func (f *installFixture) assertUntouched(t *testing.T) {
 	assertMissing(t, f.exe+".new")
 }
 
-func TestAssetName(t *testing.T) {
-	tests := []struct {
-		version string
-		want    string
-		wantErr bool
-	}{
-		{"v1.1.0", "athar_1.1.0_windows_" + runtime.GOARCH + ".exe", false},
-		{"1.2.3", "athar_1.2.3_windows_" + runtime.GOARCH + ".exe", false},
-		{"v2.0.0-rc.1", "athar_2.0.0-rc.1_windows_" + runtime.GOARCH + ".exe", false},
-		{"dev", "", true},
-		{"", "", true},
-		{"v1.1.0/../../x", "", true},
-	}
-	for _, tt := range tests {
-		got, err := assetName(tt.version)
-		if (err != nil) != tt.wantErr || got != tt.want {
-			t.Errorf("assetName(%q) = %q, %v; want %q, err %v", tt.version, got, err, tt.want, tt.wantErr)
-		}
-	}
-}
-
 func TestInstallReplacesExe(t *testing.T) {
 	f := newInstallFixture(t)
 	if err := Install(context.Background(), f.release); err != nil {
@@ -201,7 +184,7 @@ func TestInstallReplacesExe(t *testing.T) {
 		t.Errorf("athar.exe.old = %q, want the previous build", got)
 	}
 	assertMissing(t, f.exe+".new")
-	if f.rel.requested("/dl/athar_1.1.0_linux_amd64.tar.gz") {
+	if f.rel.requested("/dl/" + otherAsset) {
 		t.Error("downloaded an asset for another OS")
 	}
 

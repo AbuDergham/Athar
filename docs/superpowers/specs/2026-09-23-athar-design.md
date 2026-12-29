@@ -410,10 +410,10 @@ Athar always adds the agent's environment and wraps overrides for cmd (launch) o
 
 ## 9. Updates and distribution
 
-- **CI:** GitHub Actions. Every push/PR: `go vet`, `go test ./...` on `windows-latest` (+ `ubuntu-latest` build check). Tag `vX.Y.Z`: GoReleaser builds `windows/amd64`, `windows/arm64` (+ macOS/Linux as a by-product). The Windows assets are **bare `athar.exe` files** (`format_overrides: goos windows → binary`), plus `checksums.txt` and `checksums.txt.minisig` (minisign; secret key and password in GitHub Secrets, public key embedded in Athar).
+- **CI:** GitHub Actions. Every push/PR: `go vet`, `go test ./...` on `windows-latest` (+ `ubuntu-latest` build check). Tag `vX.Y.Z`: GoReleaser builds `windows` and `linux` for `amd64` and `arm64` (no macOS until it is tested on a real Mac). The assets are **bare programs** (`athar_<v>_windows_<arch>.exe`, `athar_<v>_linux_<arch>`), plus `checksums.txt` and `checksums.txt.minisig` (minisign; secret key and password in GitHub Secrets, public key embedded in Athar).
 - **No public tag or GitHub release before v1.0.0.** Milestone builds are owner builds (local or CI artifacts).
 - **Update check:** at most once per day, in the background, 5 s timeout, silent offline: `GET https://api.github.com/repos/AbuDergham/Athar/releases/latest`. If newer, the footer shows *"Update vX.Y available — see F2"*; on F2, `U` shows the release notes with `I` install / `Esc` back.
-- **Install:** download `checksums.txt` + `.minisig`, verify the signature with `aead.dev/minisign` against the embedded key, download the asset for this OS/arch, check its SHA-256, rename the running `athar.exe` to `athar.exe.old`, write the new exe, restart; delete `.old` on the next start. The archive is untouched.
+- **Install:** download `checksums.txt` + `.minisig`, verify the signature with `aead.dev/minisign` against the embedded key, download the asset for this OS/arch, check its SHA-256, rename the running `athar.exe` to `athar.exe.old`, write the new exe, restart; delete `.old` on the next start. On Linux the new file is renamed over the running one and `.old` is a hard link to the previous build. If Athar may not write to its folder (`/usr/local/bin`), nothing changes and the message says so. The archive is untouched.
 - **Opt-out:** `--no-update-check` or `[update] check = false`.
 - **Unsigned exe:** SmartScreen warns on first run; documented in the README. Code signing is out of scope for v1.
 

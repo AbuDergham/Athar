@@ -141,7 +141,7 @@ func Check(ctx context.Context, current string) (*Release, error) {
 // verifies signature and SHA-256, renames the running exe to <exe>.old and
 // writes the new one. The caller restarts Athar.
 //
-// Nothing next to athar.exe changes unless every check passes: the asset is
+// Nothing next to athar changes unless every check passes: the asset is
 // downloaded to <exe>.new and only moved into place once its hash matches.
 // If the final move fails, the previous exe is put back.
 func Install(ctx context.Context, r *Release) error {
@@ -158,7 +158,7 @@ func Install(ctx context.Context, r *Release) error {
 	}
 	exe, err := executablePath()
 	if err != nil {
-		return fmt.Errorf("update: cannot locate athar.exe: %w", err)
+		return fmt.Errorf("update: cannot locate the athar program: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()

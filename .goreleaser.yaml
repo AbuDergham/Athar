@@ -13,8 +13,8 @@ builds:
     binary: athar
     env:
       - CGO_ENABLED=0
-    # Athar is a Windows tool (spec §1).
-    goos: [windows]
+    # macOS is not released until it is tested on a real Mac.
+    goos: [windows, linux]
     goarch: [amd64, arm64]
     flags:
       - -trimpath
@@ -23,7 +23,7 @@ builds:
 
 archives:
   - id: athar
-    # The bare athar.exe (the archive lives next to it).
+    # The bare program: athar.exe on Windows, athar on Linux.
     formats: [binary]
     name_template: "athar_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
 
