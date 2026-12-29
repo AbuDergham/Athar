@@ -7,7 +7,7 @@
 //	fork = ["--fork"]                  # extra arguments for a fork
 //	skip_permissions = "--yolo"        # extra arguments to skip permission prompts
 //	[display]
-//	arabic = "shaped"                  # "shaped" | "raw"
+//	arabic = "auto"                    # "auto" (by terminal) | "shaped" | "raw"
 //	[update]
 //	check = true
 //
@@ -32,6 +32,7 @@ const FileName = "athar.toml"
 
 // Values of [display] arabic.
 const (
+	ArabicAuto   = "auto"   // chosen by terminal; stored as ""
 	ArabicShaped = "shaped" // shape Arabic to presentation forms and reorder for the terminal
 	ArabicRaw    = "raw"    // print Arabic text unchanged
 )
@@ -50,7 +51,7 @@ type Resume struct {
 type Config struct {
 	Resume  map[string]Resume `toml:"resume"` // keyed by lower-case agent id
 	Display struct {
-		Arabic string `toml:"arabic"` // "shaped" | "raw" | "" (default chosen by the spike)
+		Arabic string `toml:"arabic"` // "shaped" | "raw" | "" (automatic)
 	} `toml:"display"`
 	Update struct {
 		Check *bool `toml:"check"`
@@ -108,10 +109,11 @@ func Load(dir string) (Config, error) {
 
 	var c Config
 	switch a := strings.ToLower(strings.TrimSpace(fc.Display.Arabic)); a {
+	case ArabicAuto:
 	case "", ArabicShaped, ArabicRaw:
 		c.Display.Arabic = a
 	default:
-		problems = append(problems, fmt.Sprintf("display.arabic = %q: must be %q or %q", fc.Display.Arabic, ArabicShaped, ArabicRaw))
+		problems = append(problems, fmt.Sprintf("display.arabic = %q: must be %q, %q or %q", fc.Display.Arabic, ArabicAuto, ArabicShaped, ArabicRaw))
 	}
 	c.Update.Check = fc.Update.Check
 

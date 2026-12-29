@@ -57,8 +57,15 @@ func Run(app App) error {
 	app = withDefaults(app, app.DB.Path())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	arabic := arabicFor(app.Config.Display.Arabic, os.Getenv, parentPrograms())
+	app.Config.Display.Arabic = arabic.mode
 	u := newUI(ctx, app, app.DB, realServices(app))
+	u.modeNote = arabic.note()
 	u.loadStartupMeta()
+	if arabic.explicitBidi {
+		fmt.Fprint(os.Stdout, explicitBidiOn)
+		defer fmt.Fprint(os.Stdout, explicitBidiOff)
+	}
 	_, err := tea.NewProgram(u).Run()
 	cancel()
 	waitBackground(u.bg, os.Stderr, 300*time.Millisecond)

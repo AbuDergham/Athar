@@ -27,13 +27,15 @@ import (
 	"golang.org/x/text/unicode/bidi"
 )
 
-// Arabic display modes ([display] arabic in athar.toml).
+// Arabic display modes. The first two can be set with [display] arabic in
+// athar.toml; arabicFor (terminal.go) picks one when it is not set.
 const (
 	arabicShaped = "shaped"
 	arabicRaw    = "raw"
+	arabicWords  = "words" // words in visual order, letters left to the terminal
 )
 
-// defaultArabic is the display mode when athar.toml does not set one.
+// defaultArabic is the display mode for terminals Athar does not know.
 //
 // §2.6 spike (2026-09-23, Windows Terminal 1.24.11911 with its default
 // profile and font, the owner's default terminal): raw Arabic is joined by the
@@ -533,7 +535,7 @@ func displayLine(s string, width int, mode string) string {
 		return ansi.Truncate(s, width, "…")
 	}
 	rtl := paragraphRTL(s)
-	return visualLine(ansi.Truncate(Shape(s), width, "…"), rtl)
+	return forTerminal(visualLine(ansi.Truncate(Shape(s), width, "…"), rtl), mode)
 }
 
 // displayText prepares one line of UI text that embeds conversation data
@@ -544,7 +546,7 @@ func displayText(s, mode string) string {
 	if mode == arabicRaw || !hasRTL(s) {
 		return s
 	}
-	return visualLine(Shape(s), paragraphRTL(s))
+	return forTerminal(visualLine(Shape(s), paragraphRTL(s)), mode)
 }
 
 // displayLines wraps s to width cells, honouring its newlines. In shaped mode
@@ -563,7 +565,7 @@ func displayLines(s string, width int, mode string, rightAlign bool) []string {
 		}
 		rtl := paragraphRTL(para)
 		for _, l := range wrapText(Shape(para), width) {
-			v := visualLine(strings.TrimRight(l, " "), rtl)
+			v := forTerminal(visualLine(strings.TrimRight(l, " "), rtl), mode)
 			if rtl && rightAlign {
 				if pad := width - cellWidth(v); pad > 0 {
 					v = strings.Repeat(" ", pad) + v
@@ -639,7 +641,7 @@ func visualWithCursor(value string, pos int, mode string) (string, int) {
 		b.WriteString(cs)
 		col += cellWidth(cs)
 	}
-	text := b.String()
+	text := forTerminal(b.String(), mode)
 	if cursorCol == -2 { // at the end of the value
 		if rtl {
 			cursorCol = -1

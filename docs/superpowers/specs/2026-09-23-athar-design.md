@@ -401,7 +401,7 @@ Claude Code writes `<root>\sessions\<pid>.json` (`pid`, `sessionId`, `cwd`, `sta
 [resume.codex]      # optional per agent: resume / fork / skip_permissions
 resume = "codex resume {id}"       # program + arguments, no shell syntax; placeholders {id} {cwd}
 [display]
-arabic = "shaped"   # "shaped" | "raw"; default chosen by the M1 spike
+arabic = "auto"     # "auto" (by terminal, see internal/tui/terminal.go) | "shaped" | "raw"
 [update]
 check = true
 ```
