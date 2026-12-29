@@ -45,12 +45,19 @@ Windows SmartScreen may warn the first time because the exe is not code-signed. 
 
 ### Linux (early support)
 
-There is no Linux download yet: [build from source](#build-from-source) and put `athar` in a folder on your `PATH`. The archive is kept in `~/.local/share/athar`.
+From v1.5.0, download `athar_<version>_linux_amd64` (or `_arm64`) from [Releases](https://github.com/AbuDergham/Athar/releases/latest) and put it in a folder you own that is on your `PATH`:
+
+```sh
+mkdir -p ~/.local/bin
+install -m 755 ~/Downloads/athar_*_linux_amd64 ~/.local/bin/athar
+athar
+```
+
+The archive is kept in `~/.local/share/athar`. Updates work as on Windows (`F2`, then `U`), as long as Athar may write to its own folder.
 
 - **Terminal:** sessions open in the terminal you run Athar in when it can tell, else `$TERMINAL`, else the system default. Supported: GNOME Terminal, Konsole, Xfce Terminal, kitty, WezTerm, Alacritty, foot, QTerminal, LXTerminal, Terminator, urxvt and xterm.
 - **Copy (`C`)** needs `wl-clipboard` on Wayland, or `xclip` or `xsel` on X11.
 - **Arabic** reads correctly in terminals that draw text as it is (xterm). Some Linux terminals reorder Arabic themselves; if it looks reversed, set `arabic = "raw"` under `[display]` in `athar.toml`. In kitty neither setting is right yet; `O` (read in the browser) always is.
-- Updates are not automatic yet: rebuild to update.
 
 ## Use
 

@@ -6,8 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -22,15 +20,6 @@ const (
 	errSharingViolation = syscall.Errno(32)
 	errLockViolation    = syscall.Errno(33)
 )
-
-// assetName is the GoReleaser name of the Windows exe for a release tag:
-// athar_<version-without-v>_windows_<arch>.exe (.goreleaser.yaml).
-func assetName(version string) (string, error) {
-	if _, ok := parseVersion(version); !ok || strings.TrimSpace(version) != version {
-		return "", fmt.Errorf("update: %q is not a release version", version)
-	}
-	return "athar_" + strings.TrimPrefix(version, "v") + "_windows_" + runtime.GOARCH + ".exe", nil
-}
 
 // replaceExe swaps the verified download next into place: any previous
 // <exe>.old is removed, the running exe is renamed to <exe>.old (Windows allows
