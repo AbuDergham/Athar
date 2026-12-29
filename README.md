@@ -10,6 +10,31 @@ You remember talking to *some* AI agent about *something*, weeks ago, in *some* 
 - **Arabic-aware search.** `مشروع` finds `المشروع` and `بمشروعي`, `احمد` finds `أحمد`, diacritics and hamza variants don't matter. English partial words work too (`deploy` finds `deployment`).
 - **Private.** Everything stays on your PC. Athar only reads agent files (never writes to them). The only network request is a once-a-day update check, which you can turn off.
 
+![Athar's timeline: sessions of three agents by day, with the selected conversation on the right](docs/images/timeline.png)
+
+<details>
+<summary><b>More screenshots</b></summary>
+
+**Search**: `deploy` also finds "deployment" and "deployments", across agents.
+
+![Search results for "deploy" from Claude Code and Gemini CLI](docs/images/search.png)
+
+**Actions** (`Enter`): resume, read, copy the command or open the folder.
+
+![The action menu of a session](docs/images/menu.png)
+
+**Arabic**: `مشروع` finds `المشروع`.
+
+![Arabic search results](docs/images/arabic.png)
+
+**Read** (`O`): the whole conversation in your browser.
+
+![The reading page](docs/images/reading.png)
+
+The conversations shown are made up.
+
+</details>
+
 ## Install
 
 1. Download `athar_<version>_windows_amd64.exe` from [Releases](https://github.com/AbuDergham/Athar/releases/latest) and rename it to `athar.exe`.
@@ -24,6 +49,7 @@ There is no Linux download yet: [build from source](#build-from-source) and put 
 
 - **Terminal:** sessions open in the terminal you run Athar in when it can tell, else `$TERMINAL`, else the system default. Supported: GNOME Terminal, Konsole, Xfce Terminal, kitty, WezTerm, Alacritty, foot, QTerminal, LXTerminal, Terminator, urxvt and xterm.
 - **Copy (`C`)** needs `wl-clipboard` on Wayland, or `xclip` or `xsel` on X11.
+- **Arabic** reads correctly in terminals that draw text as it is (xterm). Some Linux terminals reorder Arabic themselves; if it looks reversed, set `arabic = "raw"` under `[display]` in `athar.toml`. In kitty neither setting is right yet; `O` (read in the browser) always is.
 - Updates are not automatic yet: rebuild to update.
 
 ## Use
@@ -115,6 +141,8 @@ MIT © AbuDergham
 ---
 
 ## بالعربي
+
+![البحث بالعربي في أثر](docs/images/arabic.png)
 
 **أثر** أداة بتلاقيلك أي محادثة قديمة مع أي وكيل ذكاء اصطناعي على جهازك، وبتخليك تقرأها أو تكمّلها.
 
