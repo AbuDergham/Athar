@@ -53,15 +53,16 @@ const (
 
 // ui is the Bubble Tea model. It is used through a pointer: Update mutates it.
 type ui struct {
-	app   App
-	st    store
-	svc   services
-	ctx   context.Context
-	bg    *bgGroup
-	mode  string // Arabic display mode
-	names map[string]string
-	caps  map[string]adapters.Caps
-	roots []string // Claude roots for live-session detection
+	app      App
+	st       store
+	svc      services
+	ctx      context.Context
+	bg       *bgGroup
+	mode     string // Arabic display mode
+	modeNote string // how mode was chosen, for the Sources & help screen
+	names    map[string]string
+	caps     map[string]adapters.Caps
+	roots    []string // Claude roots for live-session detection
 
 	width, height int
 	screen        screen
@@ -141,6 +142,7 @@ func newUI(ctx context.Context, app App, st store, svc services) *ui {
 	if u.mode == "" {
 		u.mode = defaultArabic
 	}
+	u.modeNote = arabicSetup{mode: u.mode, auto: app.Config.Display.Arabic == ""}.note()
 	for _, a := range app.Adapters {
 		u.names[a.ID()] = a.Name()
 		u.caps[a.ID()] = a.Caps()

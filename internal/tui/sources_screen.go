@@ -103,7 +103,7 @@ func (u *ui) scrollPage(title string, body []string, top *int, keys string) stri
 func (u *ui) sourcesView() sourcesView {
 	v := sourcesView{
 		adapters: u.app.Adapters, now: u.svc.now(), home: u.app.Env.Home,
-		release: u.release, mode: u.mode, err: u.srcErr,
+		release: u.release, mode: u.mode, modeNote: u.modeNote, err: u.srcErr,
 		hostname: u.app.Hostname, machine: u.app.Machine,
 	}
 	if u.src != nil {
@@ -120,6 +120,7 @@ type sourcesView struct {
 	home     string
 	release  *update.Release
 	mode     string
+	modeNote string
 	hostname string
 	machine  string
 }
@@ -286,7 +287,7 @@ func sourcesLines(v sourcesView, width int) []string {
 	if v.release != nil {
 		para(" ", "   ", "Update "+v.release.Version+" available — press U for what's new", styleWarn.Render)
 	}
-	para(" ", "   ", "Arabic display: "+v.mode+` (set [display] arabic = "shaped" or "raw" in athar.toml)`, nil)
+	para(" ", "   ", "Arabic display: "+v.modeNote, nil)
 	add("")
 	add(styleBold.Render(" Keys & search"))
 	for _, help := range []string{

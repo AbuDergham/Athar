@@ -128,7 +128,9 @@ func rowLines(r archive.Row, v rowView, width int) (string, string) {
 		if room < 3 {
 			return line1, ansi.Truncate(`"`+cleanLine(text)+`"`+cov, width, "…")
 		}
-		line2 = `"` + displayLine(text, room, v.mode) + `"` + cov
+		// The quotes are part of the text: a terminal that reverses words
+		// (arabicWords) moves the marks next to them too.
+		line2 = displayLine(`"`+ansi.Truncate(cleanLine(text), room, "…")+`"`, room+2, v.mode) + cov
 	} else {
 		room := width - cellWidth(cov)
 		if room < 3 {

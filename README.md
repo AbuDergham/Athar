@@ -57,7 +57,7 @@ The archive is kept in `~/.local/share/athar`. Updates work as on Windows (`F2`,
 
 - **Terminal:** sessions open in the terminal you run Athar in when it can tell, else `$TERMINAL`, else the system default. Supported: GNOME Terminal, Konsole, Xfce Terminal, kitty, WezTerm, Alacritty, foot, QTerminal, LXTerminal, Terminator, urxvt and xterm.
 - **Copy (`C`)** needs `wl-clipboard` on Wayland, or `xclip` or `xsel` on X11.
-- **Arabic** reads correctly in terminals that draw text as it is (xterm). Some Linux terminals reorder Arabic themselves; if it looks reversed, set `arabic = "raw"` under `[display]` in `athar.toml`. In kitty neither setting is right yet; `O` (read in the browser) always is.
+- **Arabic** is shown right for your terminal automatically. If it ever looks reversed, set `arabic = "shaped"` or `"raw"` under `[display]` in `athar.toml`.
 
 ## Use
 
@@ -102,7 +102,7 @@ schtasks /Create /SC DAILY /ST 12:00 /TN "Athar sync" /TR "\"D:\Tools\Athar\atha
 - `athar --rescan` — re-read every source
 - `athar --data-dir <path>` — keep the archive somewhere else
 - `athar --no-update-check` — never contact GitHub
-- `athar.toml` next to the exe — override resume commands, Arabic display (`shaped`/`raw`), update checks
+- `athar.toml` next to the exe — override resume commands, Arabic display (`auto`/`shaped`/`raw`), update checks
 
 ## Supported agents
 
