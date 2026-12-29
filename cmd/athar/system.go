@@ -131,10 +131,10 @@ func (s *system) waitEnter(prompt string) {
 }
 
 // fatal prints err, waits for Enter when a window would vanish (never for
-// --sync, which runs unattended) and returns exit code 1.
+// --sync and --mcp, which run unattended) and returns exit code 1.
 func (s *system) fatal(o options, err error) int {
 	fmt.Fprintln(s.stderr, err)
-	if !o.sync {
+	if !o.sync && !o.mcp {
 		s.waitEnter("Press Enter to close.")
 	}
 	return 1

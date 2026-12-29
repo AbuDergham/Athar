@@ -63,6 +63,7 @@ func (u *ui) runRestore() tea.Cmd {
 				return actionMsg{err: fmt.Errorf("could not bring the session back: %w", err), offerRead: true}
 			}
 			_ = st.SetMeta(metaRestored+row.NativeID, id+"|"+path)
+			_ = st.CopyMarks("claude", row.NativeID, id) // its pin and tags
 			newID = id
 		}
 		t := launch.Target{Agent: "claude", NativeID: newID, Title: "↩ " + row.Title, Cwd: row.Cwd, Root: root}
@@ -77,48 +78,5 @@ func (u *ui) runRestore() tea.Cmd {
 			return actionMsg{err: err}
 		}
 		return actionMsg{status: "Brought the session back and opened it in a new tab", synced: true}
-	}
-}
-
-// runNew (N) writes the conversation to a file and starts a new session of
-// the same agent, in the same folder, that reads it and continues.
-func (u *ui) runNew() tea.Cmd {
-	m := u.menu
-	m.busy = "Starting a new session with this conversation…"
-	row, caps := m.row, m.caps
-	st, svc := u.st, u.svc
-	name := u.agentName(row.Agent)
-	cached := u.freshMessages(row.SessionID)
-	cwd := row.Cwd
-	if fi, err := os.Stat(cwd); cwd != "" && (err != nil || !fi.IsDir()) {
-		cwd = "" // the folder is gone: start in the home folder
-	}
-	return func() tea.Msg {
-		msgs := cached
-		if msgs == nil {
-			var err error
-			if msgs, err = st.Messages(row.SessionID); err != nil {
-				return actionMsg{err: err}
-			}
-		}
-		path, err := svc.context(svc.contextDir, name, row.Title, projectFolder(&row), row.StartedAt, msgs)
-		if err != nil {
-			return actionMsg{err: err}
-		}
-		t := launch.Target{Agent: row.Agent, Title: row.Title, Cwd: cwd, Prompt: restore.Prompt(path)}
-		if row.Agent == "claude" {
-			_, t.Root = u.claudeRoot(&row)
-		}
-		cmd, err := svc.build(t, caps, launch.ActionNew, false, nil)
-		if err != nil {
-			return actionMsg{err: err, offerRead: true}
-		}
-		if err := svc.preflight(cmd); err != nil {
-			return actionMsg{err: err, offerRead: true}
-		}
-		if err := svc.start(cmd); err != nil {
-			return actionMsg{err: err}
-		}
-		return actionMsg{status: "Opened a new " + name + " session that reads this conversation", synced: true}
 	}
 }

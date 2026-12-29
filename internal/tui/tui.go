@@ -19,12 +19,14 @@ import (
 	"github.com/AbuDergham/Athar/internal/adapters"
 	"github.com/AbuDergham/Athar/internal/archive"
 	"github.com/AbuDergham/Athar/internal/config"
+	"github.com/AbuDergham/Athar/internal/export"
 	"github.com/AbuDergham/Athar/internal/fsread"
 	"github.com/AbuDergham/Athar/internal/launch"
 	"github.com/AbuDergham/Athar/internal/model"
 	"github.com/AbuDergham/Athar/internal/registry"
 	"github.com/AbuDergham/Athar/internal/render"
 	"github.com/AbuDergham/Athar/internal/restore"
+	"github.com/AbuDergham/Athar/internal/schedule"
 	"github.com/AbuDergham/Athar/internal/syncer"
 	"github.com/AbuDergham/Athar/internal/update"
 )
@@ -40,6 +42,7 @@ type App struct {
 	Config   config.Config
 	Version  string
 	FirstRun bool
+	SyncJob  schedule.Job // what the daily sync runs; empty = not offered
 	NoUpdate bool
 }
 
@@ -131,6 +134,12 @@ type store interface {
 	Sources(machine string) ([]archive.SourceStatus, error)
 	Meta(key string) (string, error)
 	SetMeta(key, value string) error
+	SetPinned(sessionID int64, pinned bool, now time.Time) error
+	SetTags(sessionID int64, tags []string) error
+	CopyMarks(agent, from, to string) error
+	Tags() ([]string, error)
+	Projects() ([]archive.Project, error)
+	Stats(now time.Time, weeks int) (archive.Stats, error)
 	Path() string
 }
 
@@ -158,11 +167,15 @@ type services struct {
 	install     func(ctx context.Context, r *update.Release) error
 	dirExists   func(string) bool
 	fileSize    func(string) int64
+	export      func(export.Conversation) (export.Result, error)
+	// the daily sync; nil = not offered
+	scheduleState func() (schedule.State, string, error)
+	scheduleSet   func(on bool) error
 }
 
 func realServices(app App) services {
 	pacer := syncer.NewPacer() // one per process: spaces out re-reads of slow, busy sources
-	return services{
+	s := services{
 		now:        time.Now,
 		build:      launch.Build,
 		preflight:  launch.Preflight,
@@ -195,7 +208,20 @@ func realServices(app App) services {
 			}
 			return n
 		},
+		export: func(c export.Conversation) (export.Result, error) {
+			return export.Write(export.Downloads(app.Env.Home), c)
+		},
 	}
+	if app.SyncJob.Exe != "" {
+		s.scheduleState = func() (schedule.State, string, error) { return schedule.Check(app.SyncJob) }
+		s.scheduleSet = func(on bool) error {
+			if on {
+				return schedule.Enable(app.SyncJob)
+			}
+			return schedule.Disable()
+		}
+	}
+	return s
 }
 
 // bgGroup tracks background goroutines (the sync) so Run can wait for them.

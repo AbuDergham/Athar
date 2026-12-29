@@ -60,7 +60,7 @@ func restoreHarness(t *testing.T) (*harness, *restoreCalls) {
 func TestDeletedClaudeSessionOffersBringBackAndNew(t *testing.T) {
 	h, _ := restoreHarness(t)
 	h.key("enter")
-	if got := menuKeys(h.u.menu.entries); got != "BNOC" && got != "BNO" {
+	if got := menuKeys(h.u.menu.entries); got != "BNOCPT" {
 		t.Fatalf("menu keys = %q, want B and N before O", got)
 	}
 }

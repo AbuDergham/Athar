@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -49,6 +50,8 @@ const (
 	screenMain screen = iota
 	screenSources
 	screenNotes
+	screenProjects
+	screenStats
 )
 
 // ui is the Bubble Tea model. It is used through a pointer: Update mutates it.
@@ -73,6 +76,8 @@ type ui struct {
 	agents      []archive.AgentCount
 	agentFilter string // agent id, "" = all
 	timeRange   timeRange
+	project     archive.Project // Path "" = all
+	tags        []string        // the tags in use, for "#tag" in the search box
 
 	// results
 	gen        int // bumped on every query/filter change (debounce)
@@ -124,6 +129,12 @@ type ui struct {
 	srcErr   error
 	srcTop   int
 	notesTop int
+
+	picker     projectPicker
+	stats      *archive.Stats
+	statsErr   error
+	statsTop   int
+	scheduling bool // the daily sync is being changed
 
 	quitErr error
 }
@@ -231,6 +242,7 @@ type resultsMsg struct {
 	live       map[string]launch.LiveInfo
 	agents     []archive.AgentCount
 	unfiltered int
+	tags       []string
 }
 
 type previewMsg struct {
@@ -263,6 +275,7 @@ type actionMsg struct {
 	err       error
 	offerRead bool // the error comes from the pre-flight check: offer O instead
 	synced    bool // start a sync (the main screen regains control)
+	reload    bool // the list changed: read it again
 }
 
 type sourcesMsg struct {
@@ -308,6 +321,10 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmd = u.keySources(msg)
 		case u.screen == screenNotes:
 			cmd = u.keyNotes(msg)
+		case u.screen == screenProjects:
+			cmd = u.keyProjects(msg)
+		case u.screen == screenStats:
+			u.keyStats(msg)
 		case u.menu != nil:
 			cmd = u.keyMenu(msg)
 		default:
@@ -321,6 +338,13 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			before := u.input.Value()
 			u.input.paste(msg.Content)
 			return u, tea.Batch(u.inputChanged(before), resume)
+		}
+		if u.screen == screenProjects {
+			u.picker.box.paste(msg.Content)
+			u.picker.narrow()
+		}
+		if u.menu != nil && u.menu.edit != nil {
+			u.menu.edit.paste(msg.Content)
 		}
 		return u, resume
 
@@ -371,6 +395,19 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case sourcesMsg:
 		u.src, u.srcErr = msg.data, msg.err
 		return u, nil
+
+	case projectsMsg:
+		u.onProjects(msg)
+		return u, nil
+
+	case statsMsg:
+		if u.statsErr = msg.err; msg.err == nil {
+			u.stats = &msg.stats
+		}
+		return u, nil
+
+	case scheduleMsg:
+		return u, u.onSchedule(msg)
 
 	case statusExpiredMsg:
 		return u, nil // View drops statuses older than statusFor
@@ -429,8 +466,10 @@ func (u *ui) keyMain(msg tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+t":
 		u.timeRange = u.timeRange.next()
 		return u.load(false)
+	case "ctrl+p":
+		return u.openProjects()
 	case "f2":
-		u.screen, u.srcTop = screenSources, 0
+		u.screen, u.srcTop, u.status = screenSources, 0, ""
 		return u.sourcesCmd()
 	case "esc":
 		if u.input.Value() != "" {
@@ -476,10 +515,13 @@ func (u *ui) cycleAgent(dir int) {
 }
 
 func (u *ui) filter() archive.Filter {
+	text, tags := archive.SplitTags(strings.TrimSpace(u.input.Value()), u.tags)
 	return archive.Filter{
-		Query: strings.TrimSpace(u.input.Value()),
-		Agent: u.agentFilter,
-		Since: u.timeRange.since(u.svc.now()),
+		Query:   text,
+		Tags:    tags,
+		Agent:   u.agentFilter,
+		Project: u.project.Path,
+		Since:   u.timeRange.since(u.svc.now()),
 	}
 }
 
@@ -516,7 +558,8 @@ func (u *ui) fetchCmd(req int, f archive.Filter, offset, limit int, keepID int64
 			m.live = live(roots)
 		}
 		m.agents, _ = st.Agents()
-		if err == nil && len(rows) == 0 && (f.Agent != "" || !f.Since.IsZero()) {
+		m.tags, _ = st.Tags()
+		if err == nil && len(rows) == 0 && (f.Agent != "" || f.Project != "" || len(f.Tags) > 0 || !f.Since.IsZero()) {
 			if all, err := st.Search(archive.Filter{Query: f.Query}, 1000, 0); err == nil {
 				m.unfiltered = len(all)
 			}
@@ -541,6 +584,11 @@ func (u *ui) onResults(m resultsMsg) tea.Cmd {
 		}
 		if m.agents != nil {
 			u.agents = m.agents
+		}
+		u.tags = m.tags
+		// A "#word" in the box may have become a tag, or stopped being one.
+		if f := u.filter(); m.err == nil && (f.Query != m.filter.Query || !slices.Equal(f.Tags, m.filter.Tags)) {
+			return u.load(true)
 		}
 		u.cursor = 0
 		if m.keepID != 0 {

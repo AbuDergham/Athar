@@ -26,6 +26,10 @@ type menuState struct {
 	caps     adapters.Caps
 	override []string
 	folder   string
+	others   []string    // agents A offers
+	main     []menuEntry // the menu itself while the list of A is open
+	mainSel  int
+	edit     *searchBox // the tag line while it is open (T)
 }
 
 // capsFor returns the agent's caps with athar.toml overrides applied, and the
@@ -96,6 +100,12 @@ func (u *ui) openMenu() {
 	hasText := r.MessageCount > 0 && (r.Coverage == model.CoverageFull || r.Coverage == model.CoveragePartial)
 	in.canRestore = r.Agent == "claude" && !in.local && thisPC && hasText && r.Cwd != "" && u.svc.restore != nil
 	in.canNew = len(caps.NewSession) > 0 && hasText && u.svc.context != nil
+	if hasText && u.svc.context != nil {
+		m.others = u.otherAgents(r.Agent)
+		in.canOther = len(m.others) > 0
+	}
+	in.canExport = r.MessageCount > 0 && u.svc.export != nil
+	in.canMark, in.pinned = true, r.Pinned
 	if in.cliResume || in.app != "" {
 		_, err := u.svc.build(target(r), caps, launch.ActionResume, false, override)
 		in.command = err == nil
@@ -151,6 +161,14 @@ func (u *ui) keyMenu(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
+	if m.edit != nil {
+		return u.keyTags(msg)
+	}
+	if m.main != nil {
+		if cmd, done := u.keyOther(msg); done {
+			return cmd
+		}
+	}
 	switch msg.String() {
 	case "esc":
 		u.menu = nil
@@ -164,7 +182,7 @@ func (u *ui) keyMenu(msg tea.KeyPressMsg) tea.Cmd {
 	case "enter":
 		return u.runItem(m.entries[m.sel].id)
 	}
-	if id, ok := itemForKey(msg.Text); ok {
+	if id, ok := itemForKey(msg.Text); ok && m.main == nil {
 		for i, e := range m.entries {
 			if e.id == id {
 				m.sel = i
@@ -195,6 +213,14 @@ func (u *ui) runItem(id menuItemID) tea.Cmd {
 		return u.runRestore()
 	case itemNew:
 		return u.runNew()
+	case itemOther:
+		u.startOther()
+	case itemExport:
+		return u.runExport()
+	case itemPin:
+		return u.runPin()
+	case itemTags:
+		u.startTags()
 	}
 	return nil
 }
@@ -365,6 +391,9 @@ func (u *ui) onAction(a actionMsg) tea.Cmd {
 	}
 	u.menu = nil
 	redraw := u.setStatus(a.status, false)
+	if a.reload {
+		return tea.Batch(redraw, u.refresh())
+	}
 	if a.synced {
 		return tea.Batch(redraw, u.startSync())
 	}

@@ -4,6 +4,7 @@
 //
 //	athar                     open the search screen (syncs in the background)
 //	athar --sync              sync once without the UI and exit 0/1
+//	athar --mcp               let an agent search the archive (read-only MCP server)
 //	athar --rescan            re-read every source, not only the changed ones
 //	athar --data-dir <path>   keep the archive in <path> instead of athar-data next to athar.exe
 //	athar --no-update-check   never contact GitHub
@@ -54,7 +55,9 @@ func run(args []string, sys *system) int {
 		return 0
 	}
 
-	sys.cleanupOld()
+	if !opts.mcp { // it only reads
+		sys.cleanupOld()
+	}
 	exe, err := sys.executable()
 	if err != nil {
 		return sys.fatal(opts, fmt.Errorf("cannot locate athar.exe: %w", err))
@@ -62,6 +65,9 @@ func run(args []string, sys *system) int {
 	dataDir, err := resolveDataDir(opts.dataDir, filepath.Dir(exe), sys)
 	if err != nil {
 		return sys.fatal(opts, err)
+	}
+	if opts.mcp {
+		return runMCP(opts, dataDir, sys)
 	}
 	if opts.sync {
 		return runSync(opts, dataDir, sys)

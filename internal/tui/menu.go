@@ -15,6 +15,10 @@ type menuInput struct {
 	command     bool   // a copyable command exists
 	canRestore  bool   // a deleted Claude session the archive can rebuild (B)
 	canNew      bool   // the agent can start a session that reads the old conversation (N)
+	canOther    bool   // another installed agent can (A)
+	canExport   bool   // there is text to save (E)
+	canMark     bool   // the session can be pinned and tagged (P, T)
+	pinned      bool
 }
 
 // menuEntry is one line of the action menu.
@@ -71,12 +75,25 @@ func menuEntries(in menuInput) ([]menuEntry, string) {
 			es = append(es, menuEntry{itemNew, "N", "Continue in a new session (it reads this conversation)"})
 		}
 	}
+	if in.canOther {
+		es = append(es, menuEntry{itemOther, "A", "Continue with another agent…"})
+	}
 	es = append(es, menuEntry{itemRead, "O", "Read the conversation in the browser"})
 	if in.command {
 		es = append(es, menuEntry{itemCopy, "C", "Copy the command (" + launch.CopyFormat() + ")"})
 	}
 	if in.local && in.folder {
 		es = append(es, menuEntry{itemFolder, "D", "Open the project folder"})
+	}
+	if in.canExport {
+		es = append(es, menuEntry{itemExport, "E", "Save as a Markdown file"})
+	}
+	if in.canMark {
+		label := "Pin to the top"
+		if in.pinned {
+			label = "Unpin"
+		}
+		es = append(es, menuEntry{itemPin, "P", label}, menuEntry{itemTags, "T", "Tags…"})
 	}
 	warning := ""
 	if showR && in.live && in.interactive {
