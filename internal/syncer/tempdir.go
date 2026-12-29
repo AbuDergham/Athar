@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/AbuDergham/Athar/internal/adapters"
+	"github.com/AbuDergham/Athar/internal/fsread"
 )
 
 // tempPrefix names the per-source folders Run creates under Env.TempDir.
@@ -16,8 +17,8 @@ const tempPrefix = "athar-src-"
 // leftover of a sync that crashed, and removed.
 const staleTemp = 24 * time.Hour
 
-// defaultTempDir is %TEMP%\athar\copy (spec §4.3).
-func defaultTempDir() string { return filepath.Join(os.TempDir(), "athar", "copy") }
+// defaultTempDir is %TEMP%\athar\copy (spec §4.3), or its Unix counterpart.
+func defaultTempDir() string { return fsread.ScratchDir("copy") }
 
 // prepareTemp creates the base temp folder and removes per-source folders
 // left by a crashed sync. Failures are ignored: a source that needs the

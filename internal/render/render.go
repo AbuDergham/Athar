@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/AbuDergham/Athar/internal/fsread"
 	"github.com/AbuDergham/Athar/internal/model"
 )
 
@@ -32,9 +33,10 @@ type Page struct {
 	Hits        []int // indexes of messages that matched the query
 }
 
-// DefaultDir is the folder the TUI writes reading pages to: %TEMP%\athar\read.
+// DefaultDir is the folder the TUI writes reading pages to
+// (fsread.ScratchDir).
 func DefaultDir() string {
-	return filepath.Join(os.TempDir(), "athar", "read")
+	return fsread.ScratchDir("read")
 }
 
 // Write renders the page into dir (created if needed) and returns the file path.
@@ -42,7 +44,7 @@ func DefaultDir() string {
 // tool outputs over 20 KB truncated; the ScrollTo message has id="hit".
 // The file is named athar-<unix-nanos>.html and never overwrites another file.
 func Write(p Page, dir string) (string, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("render: create %s: %w", dir, err)
 	}
 	now := time.Now()
@@ -71,7 +73,7 @@ func createUnique(dir string, now time.Time) (*os.File, string, error) {
 	n := now.UnixNano()
 	for i := int64(0); i < 1000; i++ {
 		path := filepath.Join(dir, fmt.Sprintf("athar-%d.html", n+i))
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err == nil {
 			return f, path, nil
 		}

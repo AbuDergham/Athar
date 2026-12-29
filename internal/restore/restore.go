@@ -77,7 +77,7 @@ func turns(msgs []model.Message) []turn {
 
 // Context writes the conversation as text to dir and returns the file path.
 func Context(dir, agentName, title, project string, started time.Time, msgs []model.Message) (string, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	var b strings.Builder
@@ -154,7 +154,7 @@ func Claude(ctx context.Context, req ClaudeRequest) (id, path string, err error)
 	id = uuid4()
 	dir := filepath.Join(req.Root, "projects", projectDir(req.Cwd))
 	path = filepath.Join(dir, id+".jsonl")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", "", err
 	}
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
@@ -314,7 +314,7 @@ func projectDir(cwd string) string {
 }
 
 func writeSynced(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}

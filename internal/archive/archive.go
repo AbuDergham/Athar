@@ -92,7 +92,7 @@ func Open(path string) (*DB, error) {
 	case exists && info.IsDir():
 		return nil, fmt.Errorf("archive %s is a folder", path)
 	case !exists:
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return nil, err
 		}
 	}
